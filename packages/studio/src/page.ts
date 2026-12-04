@@ -495,8 +495,7 @@ tbody tr[aria-selected=true] { background: rgba(59, 130, 246, 0.16); }
 }
 .preview-canvas.mode-native {
   display: block;
-  max-height: 75vh;
-  overflow: auto;
+  overflow: visible;
 }
 .device-frame {
   position: relative;
