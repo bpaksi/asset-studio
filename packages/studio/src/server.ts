@@ -389,6 +389,115 @@ export async function startStudio(
     });
   };
 
+  const pick: Handler = async (req, res) => {
+    const body = await readBody(req);
+    const folder = effectiveFolder();
+    const { job } = readJob(body.job);
+    const key = text(body, "id");
+    const take = body.take;
+    if (typeof take !== "number" || !Number.isInteger(take) || take <= 0) {
+      throw studioError("AS-STUDIO-4", `"take" must be a positive integer.`);
+    }
+    if (lib.pickTake === undefined) {
+      throw studioError("AS-STUDIO-10", "Take picking is not available.");
+    }
+    const entry = lib.pickTake(lib.workPaths(folder, job.story), key, take);
+    sendJson(res, 200, {
+      ok: true,
+      id: key,
+      file: entry.file,
+      status: entry.status,
+    });
+  };
+
+  const stageHandler: Handler = async (req, res) => {
+    const body = await readBody(req);
+    const folder = effectiveFolder();
+    const { job } = readJob(body.job);
+    const key = text(body, "id");
+    const stage = text(body, "stage");
+    if (lib.setStage === undefined) {
+      throw studioError("AS-STUDIO-10", "Stage editing is not available.");
+    }
+    const entry = lib.setStage(
+      lib.workPaths(folder, job.story),
+      key,
+      stage as Parameters<NonNullable<Library["setStage"]>>[2],
+    );
+    sendJson(res, 200, { ok: true, id: key, stage: entry.stage });
+  };
+
+  const annotate: Handler = async (req, res) => {
+    const body = await readBody(req);
+    const folder = effectiveFolder();
+    const { job } = readJob(body.job);
+    const key = text(body, "id");
+    const noteText = text(body, "text");
+    if (lib.addAnnotation === undefined) {
+      throw studioError("AS-STUDIO-10", "Annotations are not available.");
+    }
+    const annotation = lib.addAnnotation(
+      lib.workPaths(folder, job.story),
+      key,
+      {
+        text: noteText,
+        ...(typeof body.box === "object" && body.box !== null
+          ? { box: body.box as { x: number; y: number; w: number; h: number } }
+          : {}),
+        ...(typeof body.timeRange === "object" && body.timeRange !== null
+          ? { timeRange: body.timeRange as { start: number; end: number } }
+          : {}),
+      },
+    );
+    sendJson(res, 200, { ok: true, id: key, annotation });
+  };
+
+  const batch: Handler = async (req, res) => {
+    const body = await readBody(req);
+    const folder = effectiveFolder();
+    const { job } = readJob(body.job);
+    const action = text(body, "action");
+    if (
+      !Array.isArray(body.ids) ||
+      !body.ids.every((x) => typeof x === "string")
+    ) {
+      throw studioError("AS-STUDIO-4", `"ids" must be an array of asset IDs.`);
+    }
+    const paths = lib.workPaths(folder, job.story);
+    const results: { id: string; ok: boolean; error?: string }[] = [];
+    for (const id of body.ids as string[]) {
+      try {
+        if (action === "approve") {
+          const entry = lib.readIndex(paths)[id];
+          if (entry?.file != null) requireHealthyFile(paths.store, entry.file);
+          lib.approve(job, paths, id);
+        } else if (action === "reject") {
+          lib.reject(job, paths, id, text(body, "note"));
+        } else if (action === "stage") {
+          if (lib.setStage === undefined)
+            throw studioError("AS-STUDIO-10", "Stage editing unavailable.");
+          lib.setStage(
+            paths,
+            id,
+            text(body, "stage") as Parameters<
+              NonNullable<Library["setStage"]>
+            >[2],
+          );
+        } else {
+          throw studioError("AS-STUDIO-4", `Unknown batch action "${action}".`);
+        }
+        results.push({ id, ok: true });
+      } catch (error) {
+        results.push({
+          id,
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+    sendJson(res, 200, { ok: true, results });
+  };
+
   const clientError: Handler = async (req, res) => {
     const body = await readBody(req);
     // One log line, no control characters: the page's text must not forge log lines.
@@ -445,6 +554,10 @@ export async function startStudio(
     else if (where === "POST /api/camera") await saveCamera(req, res, url);
     else if (where === "POST /api/chin") await saveChin(req, res, url);
     else if (where === "POST /api/glow-mask") await saveGlow(req, res, url);
+    else if (where === "POST /api/pick") await pick(req, res, url);
+    else if (where === "POST /api/stage") await stageHandler(req, res, url);
+    else if (where === "POST /api/annotate") await annotate(req, res, url);
+    else if (where === "POST /api/batch") await batch(req, res, url);
     else if (where === "POST /api/client-error")
       await clientError(req, res, url);
     else if (method === "GET" && url.pathname.startsWith("/media/")) {

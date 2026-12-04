@@ -8,7 +8,7 @@ import {
 } from "../bin/registry.js";
 import { CliError, EXIT_FAILURE } from "../config/errors.js";
 import { loadJob } from "../needs/needs.js";
-import { workPaths } from "../store/store.js";
+import { readIndex, readNotes, workPaths } from "../store/store.js";
 import { fakeProvidersOn } from "../tts/fake.js";
 import { beginFakeRun, dropFakeEntries, endFakeRun } from "./fake-ledger.js";
 import {
@@ -29,11 +29,79 @@ export type RenderJobOptions = {
   only?: RenderKind;
   ai?: boolean;
   skipMissingMasters?: boolean;
+  /** Candidate takes per asset in AI mode (P3 #50, default 1). */
+  takes?: number;
+  /** Estimate remote API calls & cost without calling providers (P3 #50). */
+  dryRun?: boolean;
+  /** Abort with AS-BUDGET-1 before calling providers if estimated USD exceeds this cap (P3 #50). */
+  maxCostUsd?: number;
   stdout?: (text: string) => void;
   stderr?: (text: string) => void;
   /** Override the renderer list (internal/tests). Defaults to built-in renderers. */
   renderers?: readonly Renderer[];
 };
+
+const EST_VOICE_USD = 0.01;
+const EST_IMAGE_USD = 0.04;
+
+export function estimateRenderCost(
+  job: ReturnType<typeof loadJob>,
+  paths: ReturnType<typeof workPaths>,
+  wanted: readonly RenderKind[],
+  ai: boolean,
+  takes: number,
+): { voiceCalls: number; imageCalls: number; estimatedUsd: number } {
+  const index = readIndex(paths);
+  const notes = readNotes(paths);
+  let voiceCalls = 0;
+  let imageCalls = 0;
+  if (wanted.includes("voice")) {
+    for (const line of job.lines) {
+      const status = index[line.id]?.status ?? "missing";
+      if (
+        status === "missing" ||
+        (status === "rejected" && (notes[line.id]?.length ?? 0) > 0)
+      ) {
+        voiceCalls += 1;
+      }
+    }
+  }
+  if (ai && wanted.includes("picture")) {
+    for (const pic of job.pictures) {
+      if (pic.source !== undefined) continue;
+      const status = index[pic.id]?.status ?? "missing";
+      if (
+        status === "missing" ||
+        (status === "rejected" && (notes[pic.id]?.length ?? 0) > 0)
+      ) {
+        imageCalls += takes;
+      }
+    }
+    for (const member of job.cast) {
+      for (const mood of new Set(member.moods)) {
+        const id =
+          mood === "neutral"
+            ? `portrait.${member.id}`
+            : `portrait.${member.id}~${mood}`;
+        const hasSource = member.portraits?.some(
+          (p) => p.mood === mood && p.source !== undefined,
+        );
+        if (hasSource) continue;
+        const status = index[id]?.status ?? "missing";
+        if (
+          status === "missing" ||
+          (status === "rejected" && (notes[id]?.length ?? 0) > 0)
+        ) {
+          imageCalls += takes;
+        }
+      }
+    }
+  }
+  const estimatedUsd = Number(
+    (voiceCalls * EST_VOICE_USD + imageCalls * EST_IMAGE_USD).toFixed(2),
+  );
+  return { voiceCalls, imageCalls, estimatedUsd };
+}
 
 export async function renderJob(
   options: RenderJobOptions,
@@ -80,14 +148,40 @@ export async function renderJob(
   }
 
   const absJobPath = resolve(cwd, options.jobPath);
+  const takes = options.takes ?? 1;
+  if (!Number.isInteger(takes) || takes < 1) {
+    throw usageError(
+      `--takes must be a positive integer, not "${String(options.takes)}".`,
+    );
+  }
   const where = {
     jobPath: absJobPath,
     jobDir: dirname(absJobPath),
     ai,
     ...(skipMissingMasters ? { skipMissingMasters: true } : {}),
+    ...(takes > 1 ? { takes } : {}),
   };
   const job = loadJob(absJobPath);
   const paths = workPaths(options.workFolder, job.story);
+  if (options.dryRun === true || options.maxCostUsd !== undefined) {
+    const est = estimateRenderCost(job, paths, wanted, ai, takes);
+    if (options.dryRun === true) {
+      stdout(
+        `dry-run: estimated $${est.estimatedUsd.toFixed(2)} (${est.voiceCalls} voice, ${est.imageCalls} image call(s), takes=${takes})\n`,
+      );
+      return { rendered: 0, failed: 0 };
+    }
+    if (
+      options.maxCostUsd !== undefined &&
+      est.estimatedUsd > options.maxCostUsd
+    ) {
+      throw new CliError(
+        "AS-BUDGET-1",
+        `Estimated spend $${est.estimatedUsd.toFixed(2)} (${est.voiceCalls} voice, ${est.imageCalls} image call(s)) exceeds --max-cost $${options.maxCostUsd.toFixed(2)}. Nothing was called.`,
+        EXIT_FAILURE,
+      );
+    }
+  }
   const ctx: CommandContext = {
     workFolder: options.workFolder,
     env,
@@ -140,24 +234,40 @@ export async function renderJob(
 export const renderCommand: Command = {
   name: "render",
   usage:
-    "render <job> [--only voice|picture|avatar] [--ai] [--skip-missing-masters]",
+    "render <job> [--only voice|picture|avatar] [--ai] [--skip-missing-masters] [--takes <n>] [--dry-run] [--max-cost <usd>]",
   summary: "Make draft voices, pictures and avatars for the job",
   options: {
     "--only": { value: true },
     "--ai": { value: false },
     "--skip-missing-masters": { value: false },
+    "--takes": { value: true },
+    "--dry-run": { value: false },
+    "--max-cost": { value: true },
   },
   async run(ctx, args) {
     const [jobPath, ...extra] = args.positionals;
     if (jobPath === undefined || extra.length > 0) {
       throw usageError(
-        "Use: render <asset-job.json> [--only voice|picture|avatar] [--ai] [--skip-missing-masters].",
+        "Use: render <asset-job.json> [--only voice|picture|avatar] [--ai] [--skip-missing-masters] [--takes <n>] [--dry-run] [--max-cost <usd>].",
       );
     }
     const only = args.options["--only"];
     if (only !== undefined && !ALL_KINDS.includes(only as RenderKind)) {
       throw usageError(
         `--only must be voice, picture or avatar, not "${String(only)}".`,
+      );
+    }
+    const rawTakes = args.options["--takes"];
+    const takes = rawTakes === undefined ? undefined : Number(rawTakes);
+    const rawMaxCost = args.options["--max-cost"];
+    const maxCostUsd =
+      rawMaxCost === undefined ? undefined : Number(rawMaxCost);
+    if (
+      maxCostUsd !== undefined &&
+      (!Number.isFinite(maxCostUsd) || maxCostUsd < 0)
+    ) {
+      throw usageError(
+        `--max-cost must be a non-negative number, not "${String(rawMaxCost)}".`,
       );
     }
     const { rendered, failed } = await renderJob({
@@ -168,6 +278,9 @@ export const renderCommand: Command = {
       ...(only === undefined ? {} : { only: only as RenderKind }),
       ai: args.options["--ai"] === true,
       skipMissingMasters: args.options["--skip-missing-masters"] === true,
+      ...(takes === undefined ? {} : { takes }),
+      dryRun: args.options["--dry-run"] === true,
+      ...(maxCostUsd === undefined ? {} : { maxCostUsd }),
       stdout: ctx.stdout,
       stderr: ctx.stderr,
       renderers: registeredRenderers(),

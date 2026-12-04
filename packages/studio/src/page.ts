@@ -44,6 +44,14 @@ dt { color:var(--dim); } dd { margin:0; overflow-wrap:anywhere; }
 .editor-box { margin-top:12px; padding:10px 12px; background:var(--panel); border:1px solid var(--line); border-radius:4px; }
 .editor-box h3 { margin:0 0 8px; font-size:14px; }
 .editor-row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
+#contact-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:12px; margin-top:12px; }
+.contact-card { background:var(--panel); border:1px solid var(--line); border-radius:4px; padding:8px; display:flex; flex-direction:column; gap:6px; }
+.contact-card img { width:100%; height:130px; object-fit:cover; border-radius:2px; background:#0d0f13; }
+.overlay-wrap { position:relative; display:inline-block; line-height:0; }
+.safe-zone { position:absolute; border:1px dashed #6aa7ff; pointer-events:none; font-size:11px; color:#6aa7ff; padding:2px 4px; }
+.redline-box { position:absolute; border:2px solid var(--bad); pointer-events:none; font-size:11px; color:#ffd6d9; background:rgba(255,122,122,0.12); padding:1px 3px; }
+.ab-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:8px; }
+.ab-grid img { max-width:100%; display:block; border:1px solid var(--line); }
 #preview { display:block; outline:1px solid var(--line); }
 #caption { font-size:16px; margin:8px 0; padding:8px; background:var(--panel); border-left:3px solid var(--accent); }
 #actions { margin-top:12px; display:flex; gap:12px; align-items:start; }
@@ -114,6 +122,7 @@ function shell(view) {
   var nav = h("header", {}, h("h1", { text: "asset-studio" }));
   if (view !== "setup") {
     nav.appendChild(h("a", { id: "nav-review", href: "#", text: "Review" }));
+    nav.appendChild(h("a", { id: "nav-contact", href: "#contact-sheet", text: "Contact Sheet" }));
     nav.appendChild(h("a", { id: "nav-camera", href: "#camera", text: "Painting Editor" }));
     nav.appendChild(h("a", { id: "nav-settings", href: "#settings", text: "Settings" }));
   }
@@ -311,9 +320,14 @@ function renderDetail(detail, row) {
       detail.appendChild(cstage);
       renderChinEditor(detail, row, chinVal, line);
     } else {
+      var owrap = h("div", { class: "overlay-wrap", id: "image-overlay-wrap" });
       var img = imageEl(row, row.mediaUrl); img.id = "preview";
-      detail.appendChild(img);
+      owrap.appendChild(img);
+      detail.appendChild(owrap);
+      renderSafeZoneTools(detail, row, owrap);
+      renderRedlineTools(detail, row, owrap);
     }
+    if (row.takes && row.takes.length > 1) renderTakeCompare(detail, row);
   } else if (row.media === "audio" && row.mediaUrl && !row.mediaError) {
     var audio = h("audio", { id: "player", controls: true, preload: "metadata", src: row.mediaUrl });
     audio.addEventListener("loadedmetadata", function () {
@@ -331,7 +345,13 @@ function renderDetail(detail, row) {
     } } });
     detail.appendChild(h("div", {}, play, " ", state));
     detail.appendChild(audio);
+    if (row.audioMetrics) {
+      var m = row.audioMetrics;
+      detail.appendChild(h("p", { id: "audio-metrics", class: "dim", text: "Loudness: " + m.lufs + " LUFS | True peak: " + m.truePeakDb + " dBFS" + (m.clipped ? " | CLIPPED" : "") }));
+    }
     if (row.caption !== null) detail.appendChild(h("p", { id: "caption", text: row.caption }));
+    renderAudioRedlineTools(detail, row);
+    if (row.takes && row.takes.length > 1) renderTakeCompare(detail, row);
   } else if (!row.media && row.status !== "missing" && !row.mediaError) {
     detail.appendChild(h("p", { id: "no-preview", class: "dim", text: "No preview for this file type." }));
   } else if (row.status === "missing") {
@@ -464,9 +484,135 @@ function viewCamera() {
   sync();
 }
 
+function renderSafeZoneTools(detail, row, wrap) {
+  var presets = [
+    { label: "TV 90% safe", x: 0.05, y: 0.05, w: 0.9, h: 0.9 },
+    { label: "8:9 center crop", x: 0.25, y: 0, w: 0.5, h: 1 },
+    { label: "Lower-third caption", x: 0, y: 0.67, w: 1, h: 0.33 },
+  ].concat(row.safeZones || []);
+  var layer = h("div", { id: "safe-zone-layer" });
+  wrap.appendChild(layer);
+  var cb = h("input", { id: "safe-zone-toggle", type: "checkbox" });
+  cb.addEventListener("change", function () {
+    layer.textContent = "";
+    if (!cb.checked) return;
+    presets.forEach(function (z) {
+      var box = h("div", { class: "safe-zone", text: z.label });
+      box.style.left = (z.x * 100) + "%"; box.style.top = (z.y * 100) + "%";
+      box.style.width = (z.w * 100) + "%"; box.style.height = (z.h * 100) + "%";
+      layer.appendChild(box);
+    });
+  });
+  detail.appendChild(h("div", { class: "editor-row" }, h("label", {}, h("span", {}, "Show safe-zone guides"), cb)));
+}
+
+function renderRedlineTools(detail, row, wrap) {
+  (row.annotations || []).forEach(function (a) {
+    if (!a.box) return;
+    var b = h("div", { class: "redline-box", text: a.text });
+    b.style.left = (a.box.x * 100) + "%"; b.style.top = (a.box.y * 100) + "%";
+    b.style.width = (a.box.w * 100) + "%"; b.style.height = (a.box.h * 100) + "%";
+    wrap.appendChild(b);
+  });
+  var rx = h("input", { type: "number", min: "0", max: "1", step: "0.05", value: "0.25" });
+  var ry = h("input", { type: "number", min: "0", max: "1", step: "0.05", value: "0.25" });
+  var rw = h("input", { type: "number", min: "0.05", max: "1", step: "0.05", value: "0.4" });
+  var rh = h("input", { type: "number", min: "0.05", max: "1", step: "0.05", value: "0.3" });
+  var note = h("input", { id: "redline-text", type: "text", placeholder: "Redline note for this region" });
+  var add = h("button", { id: "redline-add", type: "button", class: "secondary", text: "Add visual redline", on: { click: function () {
+    showError(null);
+    api("/api/annotate", { job: S.jobPath, id: row.key, text: note.value, box: { x: Number(rx.value), y: Number(ry.value), w: Number(rw.value), h: Number(rh.value) } })
+      .then(function () { return loadReview(); }, function (err) { showError(err, true); });
+  } } });
+  detail.appendChild(h("div", { class: "editor-box", id: "redline-editor" },
+    h("h3", { text: "Visual redline annotations" }),
+    h("div", { class: "editor-row" }, h("label", {}, "X", rx), h("label", {}, "Y", ry), h("label", {}, "W", rw), h("label", {}, "H", rh)),
+    h("div", { class: "editor-row" }, note, add)));
+}
+
+function renderAudioRedlineTools(detail, row) {
+  var start = h("input", { type: "number", min: "0", step: "0.1", value: "0" });
+  var end = h("input", { type: "number", min: "0", step: "0.1", value: "1" });
+  var note = h("input", { id: "audio-note-text", type: "text", placeholder: "Timestamped audio note" });
+  var add = h("button", { id: "audio-note-add", type: "button", class: "secondary", text: "Add timestamp note", on: { click: function () {
+    showError(null);
+    api("/api/annotate", { job: S.jobPath, id: row.key, text: note.value, timeRange: { start: Number(start.value), end: Number(end.value) } })
+      .then(function () { return loadReview(); }, function (err) { showError(err, true); });
+  } } });
+  detail.appendChild(h("div", { class: "editor-box", id: "audio-redline-editor" },
+    h("h3", { text: "Timestamped audio notes" }),
+    h("div", { class: "editor-row" }, h("label", {}, "Start (s)", start), h("label", {}, "End (s)", end), note, add)));
+}
+
+function renderTakeCompare(detail, row) {
+  var takes = row.takes || [];
+  var selA = h("select", { id: "take-a" }, takes.map(function (t) { return h("option", { value: String(t.take), text: "Take #" + t.take }); }));
+  var selB = h("select", { id: "take-b" }, takes.map(function (t) { return h("option", { value: String(t.take), text: "Take #" + t.take }); }));
+  selA.value = String(takes[0].take);
+  selB.value = String(takes[takes.length - 1].take);
+  var grid = h("div", { class: "ab-grid" });
+  function syncAB() {
+    grid.textContent = "";
+    [selA.value, selB.value].forEach(function (val) {
+      var t = takes.filter(function (x) { return String(x.take) === val; })[0];
+      if (!t) return;
+      var card = h("div", {}, h("p", { class: "dim", text: "Take #" + t.take + (t.file === row.file ? " (active)" : "") }));
+      if (row.media === "image") card.appendChild(h("img", { src: t.mediaUrl, alt: row.key + " take " + t.take }));
+      else if (row.media === "audio") card.appendChild(h("audio", { controls: true, src: t.mediaUrl }));
+      card.appendChild(h("button", { type: "button", class: "secondary", text: "Use take #" + t.take, on: { click: function () {
+        api("/api/pick", { job: S.jobPath, id: row.key, take: t.take })
+          .then(function () { return loadReview(); }, function (err) { showError(err, true); });
+      } } }));
+      grid.appendChild(card);
+    });
+  }
+  selA.addEventListener("change", syncAB);
+  selB.addEventListener("change", syncAB);
+  syncAB();
+  detail.appendChild(h("div", { class: "editor-box", id: "take-compare" },
+    h("h3", { text: "A/B Take comparison (" + takes.length + " takes)" }),
+    h("div", { class: "editor-row" }, h("label", {}, "Left", selA), h("label", {}, "Right", selB)),
+    grid));
+}
+
+function viewContactSheet() {
+  var main = shell("contact-sheet");
+  if (!S.review) {
+    main.appendChild(h("p", { class: "dim", text: "Open a job in Review first, then switch to Contact Sheet." }));
+    return;
+  }
+  var selected = {};
+  var batchNote = h("input", { id: "batch-note", type: "text", placeholder: "Note for batch reject" });
+  function runBatch(action, extra) {
+    var ids = Object.keys(selected).filter(function (k) { return selected[k]; });
+    if (ids.length === 0) return;
+    showError(null);
+    var body = { job: S.jobPath, action: action, ids: ids };
+    for (var k in (extra || {})) body[k] = extra[k];
+    api("/api/batch", body).then(function () { return loadReview().then(viewContactSheet); }, function (err) { showError(err, true); });
+  }
+  main.appendChild(h("div", { class: "editor-row", id: "batch-bar" },
+    h("button", { id: "batch-approve", type: "button", text: "Batch Approve", on: { click: function () { runBatch("approve"); } } }),
+    batchNote,
+    h("button", { id: "batch-reject", type: "button", class: "secondary", text: "Batch Reject", on: { click: function () { runBatch("reject", { note: batchNote.value }); } } })));
+  var grid = h("div", { id: "contact-grid" });
+  S.review.rows.forEach(function (x) {
+    var cb = h("input", { type: "checkbox", on: { change: function () { selected[x.key] = cb.checked; } } });
+    var card = h("div", { class: "contact-card", "data-key": x.key },
+      h("div", { class: "editor-row" }, cb, h("strong", { text: x.key })),
+      h("span", { class: "status status-" + x.status, text: x.kind + " · " + x.status + (x.stage ? " (" + x.stage + ")" : "") }));
+    if (x.media === "image" && x.mediaUrl) card.appendChild(h("img", { src: x.mediaUrl, alt: x.key }));
+    else if (x.media === "audio" && x.mediaUrl) card.appendChild(h("audio", { controls: true, src: x.mediaUrl }));
+    card.appendChild(h("button", { type: "button", class: "secondary", text: "Inspect", on: { click: function () { S.selected = x.key; location.hash = "#"; } } }));
+    grid.appendChild(card);
+  });
+  main.appendChild(grid);
+}
+
 function route() {
   if (!S.folder) return viewSetup();
   if (location.hash === "#settings") return viewSettings();
+  if (location.hash === "#contact-sheet") return viewContactSheet();
   if (location.hash === "#camera") return viewCamera();
   return viewReview();
 }

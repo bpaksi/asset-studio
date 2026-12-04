@@ -426,6 +426,38 @@ describe("S7-05 approve and reject through the library", () => {
     expect(chinRes.json.chin).toBe(0.68);
     expect(readIndex(paths())["portrait.narrator~angry"]?.chin).toBe(0.68);
   });
+
+  it("supports visual/audio annotations, stage changes, and batch approve through the CLI library (P3 #46/#47/#50)", async () => {
+    await boot();
+    const annRes = await post("/api/annotate", {
+      job: ws.jobPath,
+      id: "painting.stair",
+      text: "brighten upper landing",
+      box: { x: 0.2, y: 0.1, w: 0.4, h: 0.3 },
+    });
+    expect(annRes.res.status).toBe(200);
+    expect(annRes.json.annotation.text).toBe("brighten upper landing");
+    expect(readNotes(paths())["painting.stair"]?.join(" ")).toContain(
+      "[region x=0.20,y=0.10,w=0.40,h=0.30] brighten upper landing",
+    );
+
+    const stageRes = await post("/api/stage", {
+      job: ws.jobPath,
+      id: "painting.stair",
+      stage: "in-review",
+    });
+    expect(stageRes.res.status).toBe(200);
+    expect(readIndex(paths())["painting.stair"]?.stage).toBe("in-review");
+
+    const batchRes = await post("/api/batch", {
+      job: ws.jobPath,
+      action: "approve",
+      ids: ["painting.stair", "portrait.narrator~angry"],
+    });
+    expect(batchRes.res.status).toBe(200);
+    expect(readIndex(paths())["painting.stair"]?.status).toBe("final");
+    expect(readIndex(paths())["portrait.narrator~angry"]?.status).toBe("final");
+  });
 });
 
 describe("S7-06 failure and stale review", () => {

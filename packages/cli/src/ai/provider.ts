@@ -39,6 +39,8 @@ export type ImageRequest = {
   mouthShape?: string;
   /** For a mouth frame (P2 S12): normalized mouth anchor box (0..1). */
   anchor?: { x: number; y: number; w: number; h: number };
+  /** Candidate take number when `--takes N` > 1 (P3 #50). */
+  take?: number;
 };
 
 export interface ImageProvider {

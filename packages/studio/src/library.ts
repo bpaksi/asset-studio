@@ -22,6 +22,10 @@ export type Library = Pick<
   setCameraEdit?: typeof cli.setCameraEdit;
   setChin?: typeof cli.setChin;
   saveGlowMask?: typeof cli.saveGlowMask;
+  pickTake?: typeof cli.pickTake;
+  setStage?: typeof cli.setStage;
+  readAnnotations?: typeof cli.readAnnotations;
+  addAnnotation?: typeof cli.addAnnotation;
 };
 
 export const realLibrary: Library = {
@@ -35,6 +39,10 @@ export const realLibrary: Library = {
   setCameraEdit: cli.setCameraEdit,
   setChin: cli.setChin,
   saveGlowMask: cli.saveGlowMask,
+  pickTake: cli.pickTake,
+  setStage: cli.setStage,
+  readAnnotations: cli.readAnnotations,
+  addAnnotation: cli.addAnnotation,
   workPaths: cli.workPaths,
   resolveWorkFolder: cli.resolveWorkFolder,
   savedWorkFolder: cli.savedWorkFolder,

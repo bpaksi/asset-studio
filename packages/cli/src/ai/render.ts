@@ -281,20 +281,24 @@ export function createAiRenderer(fixedDeps?: AiDeps): Renderer {
       };
       const failedPictures = new Set<string>();
 
+      const takeCount = Math.max(1, where.takes ?? 1);
       for (const unit of units) {
         if (unit.follows !== undefined && failedPictures.has(unit.follows)) {
           continue; // its painting failed and was logged; the old pair stays
         }
-        try {
-          await runUnit(unit);
-        } catch (error) {
-          if (unit.kind === "picture") failedPictures.add(unit.id);
-          fail(unit.id, error);
+        const passes = unit.kind === "mask" ? 1 : takeCount;
+        for (let take = 1; take <= passes; take += 1) {
+          try {
+            await runUnit(unit, take);
+          } catch (error) {
+            if (unit.kind === "picture") failedPictures.add(unit.id);
+            fail(unit.id, error);
+          }
         }
       }
       return outcome;
 
-      async function runUnit(unit: Unit): Promise<void> {
+      async function runUnit(unit: Unit, take = 1): Promise<void> {
         const stored = readNotes(paths);
         const sent = new Map<string, string[]>(
           unit.keys.map(({ key }) => [key, [...(stored[key] ?? [])]]),
@@ -362,6 +366,7 @@ export function createAiRenderer(fixedDeps?: AiDeps): Renderer {
           references: refs,
           notes,
           size: { ...size },
+          ...(take > 1 ? { take } : {}),
         };
         if (unit.prompt !== undefined) request.prompt = unit.prompt;
         if (style !== undefined && unit.kind !== "mask") request.style = style;
@@ -511,6 +516,7 @@ export function createAiRenderer(fixedDeps?: AiDeps): Renderer {
                 width: target.width,
                 height: target.height,
                 profile,
+                ...(take > 1 ? { take } : {}),
               },
               provider: provider.id,
               ...(provider.model === undefined

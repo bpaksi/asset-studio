@@ -16,6 +16,8 @@ export type RenderJob = {
   ai: boolean;
   /** In studio mode (non-AI), warn and skip missing hand-placed glow masters instead of failing AS-GLOW-2. */
   skipMissingMasters?: boolean;
+  /** Number of candidate takes to generate per asset in AI mode (P3 #50, default 1). */
+  takes?: number;
 };
 
 /**

@@ -111,7 +111,36 @@ export const notesSchema = z.record(assetIdSchema, notes.min(1));
 /** `camera.json`: the camera set in the studio, keyed by moment ID. */
 export const cameraEditsSchema = z.record(assetIdSchema, cameraSchema);
 
+/** Structured visual redline or timestamped audio annotation (P3 #47). */
+export const annotationSchema = z.strictObject({
+  text: z.string().min(1),
+  box: z
+    .strictObject({
+      x: z.number().min(0).max(1),
+      y: z.number().min(0).max(1),
+      w: z.number().gt(0).max(1),
+      h: z.number().gt(0).max(1),
+    })
+    .optional(),
+  timeRange: z
+    .strictObject({
+      start: z.number().min(0),
+      end: z.number().min(0),
+    })
+    .refine((r) => r.end >= r.start, {
+      message: "timeRange.end must be >= start",
+    })
+    .optional(),
+  createdAt: z.string().min(1).optional(),
+});
+export const annotationsSchema = z.record(
+  assetIdSchema,
+  z.array(annotationSchema),
+);
+
 export type IndexEntry = z.infer<typeof indexEntrySchema>;
 export type AssetIndex = z.infer<typeof indexSchema>;
 export type Notes = z.infer<typeof notesSchema>;
 export type CameraEdits = z.infer<typeof cameraEditsSchema>;
+export type Annotation = z.infer<typeof annotationSchema>;
+export type Annotations = z.infer<typeof annotationsSchema>;

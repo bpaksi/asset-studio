@@ -2,7 +2,10 @@ import { statSync } from "node:fs";
 import { join } from "node:path";
 
 import type {
+  Annotation,
+  AssetStage,
   AssetStatus,
+  AudioMetrics,
   Camera,
   IndexEntry,
   Job,
@@ -43,6 +46,22 @@ export type ReviewRow = {
   overlay: { key: string; mediaUrl: string | null } | null;
   /** Contract v3 (P2 S10/S13): optional chin line 0..1 on portraits. */
   chin: number | null;
+  /** Production stage (P3 #45). */
+  stage: AssetStage | null;
+  /** Preserved take history with playable/viewable URLs (P3 #45/#46). */
+  takes: {
+    take: number;
+    file: string;
+    mediaUrl: string;
+    createdAt: string;
+    stage: AssetStage | null;
+  }[];
+  /** Measured audio loudness/peak (P3 #48). */
+  audioMetrics: AudioMetrics | null;
+  /** Optional profile safe-zone rectangles (P3 #46). */
+  safeZones: { label: string; x: number; y: number; w: number; h: number }[];
+  /** Structured visual/audio redline annotations (P3 #47). */
+  annotations: Annotation[];
 };
 
 export type MomentRow = {
@@ -87,11 +106,19 @@ export function buildReview(
 ): Review {
   const paths = lib.workPaths(workFolder, job.story);
   const index = lib.readIndex(paths);
+  const annotationsMap = lib.readAnnotations?.(paths) ?? {};
   const keys = assetKeys(job);
   const lines = new Map(job.lines.map((l) => [l.id, l]));
   const rowsByKey = new Map<string, ReviewRow>();
   const rows = keys.map((k) => {
-    const row = buildRow(job, k, index[k.key], lines, paths.store);
+    const row = buildRow(
+      job,
+      k,
+      index[k.key],
+      lines,
+      paths.store,
+      annotationsMap[k.key] ?? [],
+    );
     rowsByKey.set(k.key, row);
     return row;
   });
@@ -133,6 +160,7 @@ function buildRow(
   entry: IndexEntry | undefined,
   lines: Map<string, Job["lines"][number]>,
   storeDir: string,
+  annotations: Annotation[],
 ): ReviewRow {
   const file = entry?.file ?? null;
   const line = k.kind === "line" ? lines.get(k.id) : undefined;
@@ -180,5 +208,16 @@ function buildRow(
     mediaError,
     overlay: null,
     chin: entry?.chin ?? null,
+    stage: entry?.stage ?? null,
+    takes: (entry?.takes ?? []).map((t) => ({
+      take: t.take,
+      file: t.file,
+      mediaUrl: mediaUrl(job.story, t.file),
+      createdAt: t.createdAt,
+      stage: t.stage ?? null,
+    })),
+    audioMetrics: entry?.audioMetrics ?? null,
+    safeZones: dims?.safeZones ?? [],
+    annotations,
   };
 }
