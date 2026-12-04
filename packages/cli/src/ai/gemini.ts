@@ -21,6 +21,10 @@ export function buildPrompt(req: ImageRequest): string {
     lines.push(
       `Make a glow mask for the attached painting. Greyscale only: white where the painting glows, black everywhere else, no colour. Exactly ${width}x${height} pixels, the same framing as the painting.`,
     );
+  } else if (req.kind === "mouth") {
+    lines.push(
+      `Edit ONLY the mouth of the attached portrait to form the mouth shape "${req.mouthShape ?? "REST"}". Keep everything outside the mouth unchanged. Exactly ${width}x${height} pixels.`,
+    );
   } else if (req.kind === "still") {
     lines.push(
       `Paint a portrait still, ${width}x${height} pixels${

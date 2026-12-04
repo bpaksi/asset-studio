@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   anchorSchema,
+  avatarManifestSchema,
   DEFAULT_MOUTH_MODE,
   effectiveMouthMode,
   isAvatarRelativePath,
@@ -84,6 +85,43 @@ describe("asset contract schemas", () => {
     ).toBe(false);
     expect(
       rhubarbJsonSchema.safeParse(doc([{ start: 0.5, end: 0.4 }])).success,
+    ).toBe(false);
+  });
+
+  it("supports optional chin in contract v3 and rejects out-of-range values (P2 S10)", () => {
+    const base = {
+      id: "keeper",
+      name: "Keeper",
+      portrait: "portrait.webp",
+      anchor: "anchor.json",
+      mouths: {
+        A: "mouths/MBP.webp",
+        B: "mouths/CONS-EE.webp",
+        C: "mouths/EH-AE.webp",
+        D: "mouths/AH.webp",
+        E: "mouths/OH-ER.webp",
+        F: "mouths/OO-W.webp",
+        G: "mouths/FV.webp",
+        H: "mouths/CONS-EE.webp",
+        X: "mouths/REST.webp",
+      },
+      lines: [],
+    };
+    expect(avatarManifestSchema.safeParse(base).success).toBe(true);
+    expect(
+      avatarManifestSchema.safeParse({ ...base, chin: 0.72 }).success,
+    ).toBe(true);
+    expect(avatarManifestSchema.safeParse({ ...base, chin: 0 }).success).toBe(
+      true,
+    );
+    expect(avatarManifestSchema.safeParse({ ...base, chin: 1 }).success).toBe(
+      true,
+    );
+    expect(
+      avatarManifestSchema.safeParse({ ...base, chin: -0.01 }).success,
+    ).toBe(false);
+    expect(
+      avatarManifestSchema.safeParse({ ...base, chin: 1.01 }).success,
     ).toBe(false);
   });
 });

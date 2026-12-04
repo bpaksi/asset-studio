@@ -25,7 +25,7 @@ export type RenderJob = {
 export const resolveJobPath = (jobDir: string, p: string): string =>
   isAbsolute(p) ? p : join(jobDir, p);
 
-export type RenderKind = "voice" | "picture";
+export type RenderKind = "voice" | "picture" | "avatar";
 
 /** What a renderer reports. A renderer logs each failed asset itself (id and code). */
 export type RenderOutcome = { rendered: number; failed: number };

@@ -7,3 +7,5 @@ import "../studio-command/command.js";
 import "../picture/render.js";
 import "../voice/render.js";
 import "../ai/render.js";
+import "../avatar/render.js";
+import "../ai/mouths.js";

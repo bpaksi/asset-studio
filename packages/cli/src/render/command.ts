@@ -18,7 +18,8 @@ import {
   registeredRenderers,
 } from "./registry.js";
 
-const KINDS: readonly RenderKind[] = ["voice", "picture"];
+const DEFAULT_KINDS: readonly RenderKind[] = ["voice", "picture"];
+const ALL_KINDS: readonly RenderKind[] = ["voice", "picture", "avatar"];
 
 export type RenderJobOptions = {
   jobPath: string;
@@ -43,13 +44,15 @@ export async function renderJob(
   const stderr = options.stderr ?? ((t: string) => process.stderr.write(t));
   const ai = options.ai === true;
   const skipMissingMasters = options.skipMissingMasters === true;
-  const wanted = options.only === undefined ? KINDS : [options.only];
+  const wanted = options.only === undefined ? DEFAULT_KINDS : [options.only];
 
   let all = options.renderers ?? registeredRenderers();
   if (options.renderers === undefined && all.length === 0) {
     await import("../picture/render.js");
     await import("../voice/render.js");
     await import("../ai/render.js");
+    await import("../avatar/render.js");
+    await import("../ai/mouths.js");
     all = registeredRenderers();
   }
   if (all.length === 0) {
@@ -136,8 +139,9 @@ export async function renderJob(
 
 export const renderCommand: Command = {
   name: "render",
-  usage: "render <job> [--only voice|picture] [--ai] [--skip-missing-masters]",
-  summary: "Make draft voices and pictures for the job",
+  usage:
+    "render <job> [--only voice|picture|avatar] [--ai] [--skip-missing-masters]",
+  summary: "Make draft voices, pictures and avatars for the job",
   options: {
     "--only": { value: true },
     "--ai": { value: false },
@@ -147,13 +151,13 @@ export const renderCommand: Command = {
     const [jobPath, ...extra] = args.positionals;
     if (jobPath === undefined || extra.length > 0) {
       throw usageError(
-        "Use: render <asset-job.json> [--only voice|picture] [--ai] [--skip-missing-masters].",
+        "Use: render <asset-job.json> [--only voice|picture|avatar] [--ai] [--skip-missing-masters].",
       );
     }
     const only = args.options["--only"];
-    if (only !== undefined && !KINDS.includes(only as RenderKind)) {
+    if (only !== undefined && !ALL_KINDS.includes(only as RenderKind)) {
       throw usageError(
-        `--only must be voice or picture, not "${String(only)}".`,
+        `--only must be voice, picture or avatar, not "${String(only)}".`,
       );
     }
     const { rendered, failed } = await renderJob({

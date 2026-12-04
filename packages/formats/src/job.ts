@@ -307,3 +307,56 @@ export function derivedIds(job: Job): DerivedId[] {
   }
   return out;
 }
+
+export type TalkingAvatarSpec = {
+  /** Index/asset key for the talking avatar: `avatar.<speaker>` or `avatar.<speaker>~<mood>`. */
+  id: string;
+  /** Folder name under `avatars/`: `<speaker>` or `<speaker>~<mood>`. */
+  folder: string;
+  /** Portrait still key in `index.json`: `portrait.<speaker>` or `portrait.<speaker>~<mood>`. */
+  portraitId: string;
+  speaker: string;
+  mood: string;
+  /** Line IDs in `job.lines` that play on this speaker + mood avatar. */
+  lineIds: string[];
+};
+
+/**
+ * Talking avatars implied by a job (DEC-842, P2 S11): one per cast member
+ * (with at least one mood) and mood actually used by a voiced line in `job.lines`.
+ * Moods with no voiced line remain stills only.
+ */
+export function talkingAvatarSpecs(job: Job): TalkingAvatarSpec[] {
+  const bySpeaker = new Map<string, Map<string, string[]>>();
+  for (const line of job.lines) {
+    const mood = line.mood ?? "neutral";
+    let moods = bySpeaker.get(line.speaker);
+    if (moods === undefined) {
+      moods = new Map();
+      bySpeaker.set(line.speaker, moods);
+    }
+    const list = moods.get(mood) ?? [];
+    list.push(line.id);
+    moods.set(mood, list);
+  }
+  const out: TalkingAvatarSpec[] = [];
+  for (const member of job.cast) {
+    if (member.moods.length === 0) continue;
+    const used = bySpeaker.get(member.id);
+    if (used === undefined) continue;
+    for (const mood of new Set(member.moods)) {
+      const lineIds = used.get(mood);
+      if (lineIds === undefined || lineIds.length === 0) continue;
+      const suffix = mood === "neutral" ? member.id : `${member.id}~${mood}`;
+      out.push({
+        id: `avatar.${suffix}`,
+        folder: suffix,
+        portraitId: `portrait.${suffix}`,
+        speaker: member.id,
+        mood,
+        lineIds,
+      });
+    }
+  }
+  return out;
+}
