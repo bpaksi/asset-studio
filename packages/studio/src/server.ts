@@ -1,19 +1,48 @@
 import { createHash } from "node:crypto";
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import {
   createServer,
   type IncomingMessage,
   type Server,
   type ServerResponse,
 } from "node:http";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
-import { CliError, type Library, realLibrary } from "./library.js";
+import { assetKeys, CliError, type Library, realLibrary } from "./library.js";
 import { pageHtml } from "./page.js";
 import { buildReview } from "./review.js";
 
 /** The only address the studio ever listens on. */
 export const LOOPBACK = "127.0.0.1";
+
+export type PackSummary = {
+  id: string;
+  label?: string;
+  jobPath?: string;
+  packDir?: string;
+  description?: string;
+};
+
+export type StudioActionResult = {
+  ok: boolean;
+  summary: string;
+  lines?: string[];
+  data?: unknown;
+};
+
+export type StudioHost = {
+  /** Discover available story packs (e.g. from a game repo's packs/ directory). */
+  listPacks?: () => Promise<PackSummary[]> | PackSummary[];
+  /** Refresh or build a pack's asset-job.json (like `assets:studio <story>`). */
+  preparePack?: (
+    storyId: string,
+  ) => Promise<{ jobPath: string; summary?: string; lines?: string[] }>;
+  /** Pack assets into the host's pack folder (like `assets:pack <story>`). */
+  packStory?: (
+    storyId: string,
+    options: { drafts?: boolean },
+  ) => Promise<StudioActionResult>;
+};
 
 export type StudioOptions = {
   env: Readonly<Record<string, string | undefined>>;
@@ -28,6 +57,8 @@ export type StudioOptions = {
   /** Every error is logged here with its code. */
   stderr?: (text: string) => void;
   library?: Library;
+  /** Optional host integration for pack discovery, job preparation, and packing. */
+  host?: StudioHost;
 };
 
 export type StudioServer = {
@@ -198,6 +229,14 @@ export async function startStudio(
       saved: saved ?? null,
       fromFlag: options.workFolder !== undefined,
       job: options.job ?? null,
+      capabilities: {
+        hostPacks: typeof options.host?.listPacks === "function",
+        hostPrepare: typeof options.host?.preparePack === "function",
+        hostPack: typeof options.host?.packStory === "function",
+        render: typeof lib.renderJob === "function",
+        qa: typeof lib.qaJob === "function",
+        export: typeof lib.exportJob === "function",
+      },
     });
   };
 
@@ -498,6 +537,299 @@ export async function startStudio(
     sendJson(res, 200, { ok: true, results });
   };
 
+  const listPacks: Handler = async (_req, res) => {
+    const folder = effectiveFolder();
+    const byId = new Map<
+      string,
+      {
+        id: string;
+        label: string;
+        description: string | null;
+        packDir: string | null;
+        jobPath: string | null;
+        hasJob: boolean;
+        source: "host" | "work-folder";
+        counts: {
+          total: number;
+          missing: number;
+          draft: number;
+          final: number;
+          rejected: number;
+        } | null;
+      }
+    >();
+
+    if (options.host?.listPacks !== undefined) {
+      const hostPacks = await options.host.listPacks();
+      for (const p of hostPacks) {
+        const defaultJob = join(
+          lib.workPaths(folder, p.id).root,
+          "asset-job.json",
+        );
+        const jobPath =
+          p.jobPath ?? (existsSync(defaultJob) ? defaultJob : null);
+        byId.set(p.id, {
+          id: p.id,
+          label: p.label ?? p.id,
+          description: p.description ?? null,
+          packDir: p.packDir ?? null,
+          jobPath,
+          hasJob: jobPath !== null && existsSync(jobPath),
+          source: "host",
+          counts: null,
+        });
+      }
+    }
+
+    try {
+      for (const entry of readdirSync(folder, { withFileTypes: true })) {
+        if (!entry.isDirectory() || !STORY.test(entry.name)) continue;
+        const jobFile = join(folder, entry.name, "asset-job.json");
+        if (!existsSync(jobFile)) continue;
+        const existing = byId.get(entry.name);
+        if (existing !== undefined) {
+          if (existing.jobPath === null) {
+            existing.jobPath = jobFile;
+            existing.hasJob = true;
+          }
+        } else {
+          byId.set(entry.name, {
+            id: entry.name,
+            label: entry.name,
+            description: null,
+            packDir: null,
+            jobPath: jobFile,
+            hasJob: true,
+            source: "work-folder",
+            counts: null,
+          });
+        }
+      }
+    } catch {
+      // Work folder may be empty or newly created; host packs still show.
+    }
+
+    for (const pack of byId.values()) {
+      if (pack.jobPath === null || !pack.hasJob) continue;
+      try {
+        const job = lib.loadJob(pack.jobPath);
+        const paths = lib.workPaths(folder, job.story);
+        const index = lib.readIndex(paths);
+        const keys = assetKeys(job);
+        const counts = {
+          total: keys.length,
+          missing: 0,
+          draft: 0,
+          final: 0,
+          rejected: 0,
+        };
+        for (const k of keys) {
+          const st = index[k.key]?.status ?? "missing";
+          counts[st] += 1;
+        }
+        pack.counts = counts;
+      } catch {
+        // Leave counts null if a job file cannot be parsed yet.
+      }
+    }
+
+    const packs = [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
+    sendJson(res, 200, { packs });
+  };
+
+  const openPack: Handler = async (req, res) => {
+    const body = await readBody(req);
+    const folder = effectiveFolder();
+    const story = text(body, "story");
+    if (!STORY.test(story)) {
+      throw studioError(
+        "AS-STUDIO-4",
+        `"${story}" is not a valid story id (lowercase kebab-case).`,
+      );
+    }
+    let jobPath: string;
+    let summary = `Opened pack "${story}".`;
+    let lines: string[] = [];
+    if (options.host?.preparePack !== undefined) {
+      const prepared = await options.host.preparePack(story);
+      jobPath = prepared.jobPath;
+      if (prepared.summary) summary = prepared.summary;
+      if (prepared.lines) lines = prepared.lines;
+    } else {
+      jobPath = join(lib.workPaths(folder, story).root, "asset-job.json");
+    }
+    const { path, job } = readJob(jobPath);
+    sendJson(res, 200, {
+      ok: true,
+      jobPath: path,
+      summary,
+      lines,
+      review: buildReview(lib, folder, job, path),
+    });
+  };
+
+  const workflowRender: Handler = async (req, res) => {
+    const body = await readBody(req);
+    const folder = effectiveFolder();
+    const { path, job } = readJob(body.job);
+    if (lib.renderJob === undefined) {
+      throw studioError("AS-STUDIO-10", "Rendering is not available.");
+    }
+    const ai = body.ai === true;
+    const dryRun = body.dryRun === true;
+    const only =
+      body.only === undefined || body.only === null || body.only === ""
+        ? undefined
+        : text(body, "only");
+    if (
+      only !== undefined &&
+      only !== "voice" &&
+      only !== "picture" &&
+      only !== "avatar"
+    ) {
+      throw studioError(
+        "AS-STUDIO-4",
+        `"only" must be "voice", "picture", or "avatar".`,
+      );
+    }
+    let maxCostUsd: number | undefined;
+    if (body.maxCostUsd !== undefined && body.maxCostUsd !== null) {
+      if (
+        typeof body.maxCostUsd !== "number" ||
+        !Number.isFinite(body.maxCostUsd) ||
+        body.maxCostUsd < 0
+      ) {
+        throw studioError(
+          "AS-STUDIO-4",
+          `"maxCostUsd" must be a non-negative number.`,
+        );
+      }
+      maxCostUsd = body.maxCostUsd;
+    }
+    let takes: number | undefined;
+    if (body.takes !== undefined && body.takes !== null) {
+      if (
+        typeof body.takes !== "number" ||
+        !Number.isInteger(body.takes) ||
+        body.takes < 1
+      ) {
+        throw studioError("AS-STUDIO-4", `"takes" must be a positive integer.`);
+      }
+      takes = body.takes;
+    }
+    const wanted =
+      only === undefined ? (["voice", "picture"] as const) : ([only] as const);
+    const paths = lib.workPaths(folder, job.story);
+    const estimate =
+      lib.estimateRenderCost !== undefined
+        ? lib.estimateRenderCost(job, paths, wanted, ai, takes ?? 1)
+        : null;
+    const logLines: string[] = [];
+    const pushLines = (chunk: string) => {
+      for (const line of chunk.split(/\r?\n/)) {
+        if (line.trim() !== "") logLines.push(line);
+      }
+    };
+    const outcome = await lib.renderJob({
+      jobPath: path,
+      workFolder: folder,
+      cwd: options.cwd,
+      env: options.env,
+      ai,
+      dryRun,
+      ...(only === undefined ? {} : { only }),
+      ...(maxCostUsd === undefined ? {} : { maxCostUsd }),
+      ...(takes === undefined ? {} : { takes }),
+      stdout: pushLines,
+      stderr: pushLines,
+    });
+    sendJson(res, 200, {
+      ok: outcome.failed === 0,
+      dryRun,
+      ai,
+      outcome,
+      estimate,
+      log: logLines,
+      review: buildReview(lib, folder, job, path),
+    });
+  };
+
+  const workflowQa: Handler = async (req, res) => {
+    const body = await readBody(req);
+    const folder = effectiveFolder();
+    const { job } = readJob(body.job);
+    if (lib.qaJob === undefined) {
+      throw studioError("AS-STUDIO-10", "QA checking is not available.");
+    }
+    const drafts = body.drafts === true;
+    let maxImageKb: number | undefined;
+    if (body.maxImageKb !== undefined && body.maxImageKb !== null) {
+      if (
+        typeof body.maxImageKb !== "number" ||
+        !Number.isFinite(body.maxImageKb) ||
+        body.maxImageKb <= 0
+      ) {
+        throw studioError(
+          "AS-STUDIO-4",
+          `"maxImageKb" must be a positive number.`,
+        );
+      }
+      maxImageKb = body.maxImageKb;
+    }
+    const paths = lib.workPaths(folder, job.story);
+    const report = await lib.qaJob(job, paths, {
+      drafts,
+      ...(maxImageKb === undefined ? {} : { maxImageKb }),
+    });
+    const logLines = [
+      `QA (${drafts ? "finals + drafts" : "finals only"}): checked ${report.checked}, passed ${report.passed}, issues ${report.issues.length}`,
+      ...report.issues.map((i) => `${i.code} [${i.id}]: ${i.message}`),
+    ];
+    sendJson(res, 200, {
+      ok: report.issues.length === 0,
+      drafts,
+      report,
+      log: logLines,
+    });
+  };
+
+  const workflowPack: Handler = async (req, res) => {
+    const body = await readBody(req);
+    const folder = effectiveFolder();
+    const { path, job } = readJob(body.job);
+    const drafts = body.drafts === true;
+    if (options.host?.packStory !== undefined) {
+      const result = await options.host.packStory(job.story, { drafts });
+      sendJson(res, 200, {
+        ok: result.ok,
+        mode: "host-pack",
+        summary: result.summary,
+        lines: result.lines ?? [],
+        data: result.data ?? null,
+      });
+      return;
+    }
+    if (lib.exportJob === undefined) {
+      throw studioError("AS-STUDIO-10", "Exporting is not available.");
+    }
+    const paths = lib.workPaths(folder, job.story);
+    const outDir =
+      typeof body.outDir === "string" && body.outDir.trim() !== ""
+        ? resolve(options.cwd, body.outDir)
+        : resolve(dirname(folder), `${job.story}-export`);
+    const result = lib.exportJob(job, paths, path, outDir, { drafts });
+    const lines = [
+      `Exported ${result.exported} asset(s) (${result.files} file(s)) to ${result.out}`,
+    ];
+    sendJson(res, 200, {
+      ok: true,
+      mode: "export",
+      summary: lines[0] ?? "Export complete.",
+      lines,
+      data: result,
+    });
+  };
+
   const clientError: Handler = async (req, res) => {
     const body = await readBody(req);
     // One log line, no control characters: the page's text must not forge log lines.
@@ -558,6 +890,13 @@ export async function startStudio(
     else if (where === "POST /api/stage") await stageHandler(req, res, url);
     else if (where === "POST /api/annotate") await annotate(req, res, url);
     else if (where === "POST /api/batch") await batch(req, res, url);
+    else if (where === "GET /api/packs") await listPacks(req, res, url);
+    else if (where === "POST /api/packs/open") await openPack(req, res, url);
+    else if (where === "POST /api/workflow/render")
+      await workflowRender(req, res, url);
+    else if (where === "POST /api/workflow/qa") await workflowQa(req, res, url);
+    else if (where === "POST /api/workflow/pack")
+      await workflowPack(req, res, url);
     else if (where === "POST /api/client-error")
       await clientError(req, res, url);
     else if (method === "GET" && url.pathname.startsWith("/media/")) {
