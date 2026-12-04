@@ -122,6 +122,8 @@ export {
 } from "./shapes.js";
 export { readWebpInfo, type WebpInfo } from "./webp.js";
 export {
+  type Annotation,
+  type Annotations,
   ASSET_STAGES,
   ASSET_STATUSES,
   type AssetIndex,
@@ -129,6 +131,8 @@ export {
   type AssetStatus,
   type AssetTake,
   type AudioMetrics,
+  annotationSchema,
+  annotationsSchema,
   assetSizeSchema,
   assetStageSchema,
   assetStatusSchema,

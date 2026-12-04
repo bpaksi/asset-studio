@@ -38,8 +38,12 @@ export { type RenderJobOptions, renderJob } from "./render/command.js";
 export { readLedger } from "./render/fake-ledger.js";
 export type { RenderKind, RenderOutcome } from "./render/registry.js";
 export {
+  addAnnotation,
+  annotationsPath,
   cameraEditsPath,
+  formatAnnotationNote,
   pickTake,
+  readAnnotations,
   readCameraEdits,
   readIndex,
   readNotes,

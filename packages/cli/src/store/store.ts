@@ -11,11 +11,15 @@ import {
 import { dirname, join } from "node:path";
 
 import {
+  type Annotation,
+  type Annotations,
   ASSET_STAGES,
   type AssetIndex,
   type AssetStage,
   type AssetTake,
   type AudioMetrics,
+  annotationSchema,
+  annotationsSchema,
   type Camera,
   type CameraEdits,
   cameraEditsSchema,
@@ -537,6 +541,78 @@ export function setChin(
     writeIndex(paths, { ...index, [id]: updated });
     return updated;
   });
+}
+
+export const annotationsPath = (paths: WorkPaths): string =>
+  join(paths.root, "annotations.json");
+
+/** Read structured visual/audio redline annotations (P3 #47). */
+export function readAnnotations(paths: WorkPaths): Annotations {
+  return readJsonFile(
+    annotationsPath(paths),
+    (data) => annotationsSchema.parse(data),
+    {},
+  );
+}
+
+/** Format an annotation as a concise redo note for AI prompts / artist handoff. */
+export function formatAnnotationNote(annotation: Annotation): string {
+  const parts: string[] = [];
+  if (annotation.box !== undefined) {
+    const { x, y, w, h } = annotation.box;
+    parts.push(
+      `[region x=${x.toFixed(2)},y=${y.toFixed(2)},w=${w.toFixed(2)},h=${h.toFixed(2)}]`,
+    );
+  }
+  if (annotation.timeRange !== undefined) {
+    parts.push(
+      `[audio ${annotation.timeRange.start.toFixed(2)}s-${annotation.timeRange.end.toFixed(2)}s]`,
+    );
+  }
+  parts.push(annotation.text.trim());
+  return parts.join(" ");
+}
+
+/**
+ * Add a structured visual/audio redline annotation to `annotations.json` and
+ * append its formatted summary into `notes.json` so the next redo render sees it.
+ */
+export function addAnnotation(
+  paths: WorkPaths,
+  id: string,
+  annotation: Annotation,
+): Annotation {
+  const parsed = annotationSchema.safeParse({
+    ...annotation,
+    createdAt: annotation.createdAt ?? new Date().toISOString(),
+  });
+  if (!parsed.success) {
+    throw new CliError(
+      "AS-NOTE-1",
+      `Invalid annotation for "${id}": ${parsed.error.issues[0]?.message ?? "schema error"}`,
+    );
+  }
+  const summary = formatAnnotationNote(parsed.data);
+  return withStoryLock(
+    paths,
+    () => {
+      const current = readAnnotations(paths);
+      const next: Annotations = {
+        ...current,
+        [id]: [...(current[id] ?? []), parsed.data],
+      };
+      const target = annotationsPath(paths);
+      mkdirSync(dirname(target), { recursive: true });
+      const tmp = `${target}.${randomUUID()}.tmp`;
+      writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`);
+      renameSync(tmp, target);
+
+      const notes = readNotes(paths);
+      writeNotes(paths, { ...notes, [id]: [...(notes[id] ?? []), summary] });
+      return parsed.data;
+    },
+    { create: true },
+  );
 }
 
 export const cameraEditsPath = (paths: WorkPaths): string =>

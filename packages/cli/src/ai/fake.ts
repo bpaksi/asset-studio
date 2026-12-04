@@ -30,6 +30,7 @@ const seedOf = (req: ImageRequest): Buffer =>
         req.notes,
         req.size,
         req.mouthShape ?? null,
+        req.take ?? 1,
         req.painting === undefined
           ? null
           : createHash("sha256").update(req.painting).digest("hex"),
