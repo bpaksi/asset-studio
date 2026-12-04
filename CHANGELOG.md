@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0
+
+Studio UI makeover and end-to-end workflow release across `@asset-studio/formats`, `@asset-studio/player`, `@asset-studio/cli` and `@asset-studio/studio` (PR #61):
+
+- **Pro Dark Creative Suite Studio UI:** redesigned `@asset-studio/studio` with a 5-step guided workflow progress meter (Pack & Needs, Render, Review, QA Gate, Pack / Export), live completion bars, and a collapsible workflow output console.
+- **Pack Finder & Host Hooks:** added `GET /api/packs`, `POST /api/packs/open`, and optional `StudioHost` (`listPacks`, `preparePack`, `packStory`) on `StudioOptions` so host repos (like Bloodtower) can plug in pack discovery, job refresh, and packing directly inside Studio.
+- **In-UI Workflow Actions & Spend Guardrails:** added `POST /api/workflow/render`, `POST /api/workflow/qa`, `POST /api/workflow/pack`, and exported `estimateRenderCost` from `@asset-studio/cli`. Paid AI renders automatically run a free dry-run cost estimate and require explicit confirmation with an editable `--max-cost` cap.
+- **Responsive Aspect-Ratio-Locked Inspect/Preview Stage:** added a viewport preset selector with Fit to Window (default), 1:1 Native, Samsung TV (1024×600), iPad Landscape (1024×768), Desktop HD (1280×720), Full HD (1920×1080), Mobile Portrait (390×844), and Custom W×H, keeping overlays aligned at every scale.
+
 ## 0.4.0
 
 Phase 2 studio production workflow release across `@asset-studio/formats`, `@asset-studio/player`, `@asset-studio/cli` and `@asset-studio/studio` (P3 W1–W6; PRs #51, #58, #59; closes #45–#50):
