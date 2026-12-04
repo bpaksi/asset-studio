@@ -398,6 +398,34 @@ describe("S7-05 approve and reject through the library", () => {
     expect(json.warning).toMatchObject({ code: "AS-FAKE-3" });
     expect(logged.join("")).toContain("AS-FAKE-3");
   });
+
+  it("saves camera edits to camera.json and chin line to index.json through the CLI library (P2 S13)", async () => {
+    await boot();
+    const camRes = await post("/api/camera", {
+      job: ws.jobPath,
+      momentId: "scene-a.01",
+      camera: {
+        move: "push-in",
+        speed: "fast",
+        focus: { x: 0.2, y: 0.2, w: 0.5, h: 0.5 },
+      },
+    });
+    expect(camRes.res.status).toBe(200);
+    expect(camRes.json.ok).toBe(true);
+    expect(camRes.json.camera).toMatchObject({
+      move: "push-in",
+      speed: "fast",
+    });
+
+    const chinRes = await post("/api/chin", {
+      job: ws.jobPath,
+      id: "portrait.narrator~angry",
+      chin: 0.68,
+    });
+    expect(chinRes.res.status).toBe(200);
+    expect(chinRes.json.chin).toBe(0.68);
+    expect(readIndex(paths())["portrait.narrator~angry"]?.chin).toBe(0.68);
+  });
 });
 
 describe("S7-06 failure and stale review", () => {

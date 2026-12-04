@@ -38,6 +38,12 @@ dt { color:var(--dim); } dd { margin:0; overflow-wrap:anywhere; }
 #stage { position:relative; display:inline-block; line-height:0; outline:1px solid var(--line); }
 #stage img { display:block; }
 #stage img.mask { position:absolute; left:0; top:0; mix-blend-mode:screen; }
+#chin-stage { position:relative; display:inline-block; line-height:0; }
+#chin-line { position:absolute; left:0; right:0; height:2px; background:#ffcf56; pointer-events:none; box-shadow:0 0 4px #000; }
+#glow-canvas { position:absolute; left:0; top:0; cursor:crosshair; }
+.editor-box { margin-top:12px; padding:10px 12px; background:var(--panel); border:1px solid var(--line); border-radius:4px; }
+.editor-box h3 { margin:0 0 8px; font-size:14px; }
+.editor-row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
 #preview { display:block; outline:1px solid var(--line); }
 #caption { font-size:16px; margin:8px 0; padding:8px; background:var(--panel); border-left:3px solid var(--accent); }
 #actions { margin-top:12px; display:flex; gap:12px; align-items:start; }
@@ -108,6 +114,7 @@ function shell(view) {
   var nav = h("header", {}, h("h1", { text: "asset-studio" }));
   if (view !== "setup") {
     nav.appendChild(h("a", { id: "nav-review", href: "#", text: "Review" }));
+    nav.appendChild(h("a", { id: "nav-camera", href: "#camera", text: "Painting Editor" }));
     nav.appendChild(h("a", { id: "nav-settings", href: "#settings", text: "Settings" }));
   }
   app.appendChild(nav);
@@ -292,6 +299,17 @@ function renderDetail(detail, row) {
       detail.appendChild(h("label", {}, h("span", {}, "Show glow mask"), h("input", { type: "checkbox", id: "mask-toggle", checked: true, on: { change: function (e) { mask.style.display = e.target.checked ? "" : "none"; } } })));
       if (!(row.overlay && row.overlay.mediaUrl)) detail.appendChild(h("p", { id: "overlay-missing", class: "dim", text: "The painting for this mask (" + (row.overlay ? row.overlay.key : "unknown") + ") has no file yet; the mask is shown alone." }));
       detail.appendChild(stage);
+      renderGlowBrush(detail, row, stage);
+    } else if (row.kind === "portrait") {
+      var cstage = h("div", { id: "chin-stage" });
+      var pimg = imageEl(row, row.mediaUrl); pimg.id = "preview";
+      cstage.appendChild(pimg);
+      var chinVal = typeof row.chin === "number" ? row.chin : 0.7;
+      var line = h("div", { id: "chin-line" });
+      line.style.top = (chinVal * 100).toFixed(1) + "%";
+      cstage.appendChild(line);
+      detail.appendChild(cstage);
+      renderChinEditor(detail, row, chinVal, line);
     } else {
       var img = imageEl(row, row.mediaUrl); img.id = "preview";
       detail.appendChild(img);
@@ -341,9 +359,115 @@ function decide(row, action, extra) {
     });
 }
 
+function renderChinEditor(detail, row, initial, lineEl) {
+  var slider = h("input", { id: "chin-slider", type: "range", min: "0", max: "1", step: "0.01", value: String(initial) });
+  var readout = h("span", { id: "chin-readout", text: initial.toFixed(2) });
+  slider.addEventListener("input", function () {
+    var v = Number(slider.value);
+    lineEl.style.top = (v * 100).toFixed(1) + "%";
+    readout.textContent = v.toFixed(2);
+  });
+  var save = h("button", { id: "chin-save", type: "button", text: "Save chin line", on: { click: function () {
+    showError(null);
+    api("/api/chin", { job: S.jobPath, id: row.key, chin: Number(slider.value) })
+      .then(function () { return loadReview(); }, function (err) { showError(err, true); });
+  } } });
+  detail.appendChild(h("div", { class: "editor-box", id: "chin-editor" },
+    h("h3", { text: "Chin line (0 = top, 1 = bottom)" }),
+    h("div", { class: "editor-row" }, slider, readout, save)));
+}
+
+function renderGlowBrush(detail, row, stage) {
+  var w = (row.declared && row.declared.width) || (row.size && row.size.width) || 512;
+  var ht = (row.declared && row.declared.height) || (row.size && row.size.height) || 288;
+  var canvas = h("canvas", { id: "glow-canvas", width: String(w), height: String(ht) });
+  canvas.style.display = "none";
+  stage.appendChild(canvas);
+  var ctx2d = canvas.getContext("2d");
+  var drawing = false;
+  var brushSize = h("input", { id: "glow-brush-size", type: "range", min: "8", max: "160", value: "48" });
+  var toggle = h("button", { id: "glow-paint-toggle", type: "button", class: "secondary", text: "Paint glow mask", on: { click: function () {
+    var on = canvas.style.display === "none";
+    canvas.style.display = on ? "block" : "none";
+    if (on && ctx2d) { ctx2d.fillStyle = "#000"; ctx2d.fillRect(0, 0, w, ht); }
+    toggle.textContent = on ? "Hide brush canvas" : "Paint glow mask";
+  } } });
+  function dab(ev) {
+    if (!ctx2d) return;
+    var rect = canvas.getBoundingClientRect();
+    var x = ((ev.clientX - rect.left) / rect.width) * w;
+    var y = ((ev.clientY - rect.top) / rect.height) * ht;
+    var r = Number(brushSize.value);
+    var g = ctx2d.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, "rgba(255,255,255,0.6)");
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx2d.fillStyle = g;
+    ctx2d.beginPath(); ctx2d.arc(x, y, r, 0, Math.PI * 2); ctx2d.fill();
+  }
+  canvas.addEventListener("pointerdown", function (ev) { drawing = true; dab(ev); });
+  canvas.addEventListener("pointermove", function (ev) { if (drawing) dab(ev); });
+  window.addEventListener("pointerup", function () { drawing = false; });
+  var save = h("button", { id: "glow-save", type: "button", text: "Save painted mask", on: { click: function () {
+    showError(null);
+    var b64 = canvas.toDataURL("image/png").replace(/^data:image\/png;base64,/, "");
+    api("/api/glow-mask", { job: S.jobPath, id: row.key, pngBase64: b64, width: w, height: ht })
+      .then(function () { canvas.style.display = "none"; return loadReview(); }, function (err) { showError(err, true); });
+  } } });
+  detail.appendChild(h("div", { class: "editor-box", id: "glow-editor" },
+    h("h3", { text: "Soft-brush glow mask editor" }),
+    h("div", { class: "editor-row" }, toggle, h("label", {}, "Brush", brushSize), save)));
+}
+
+function viewCamera() {
+  var main = shell("camera");
+  if (!S.review) {
+    main.appendChild(h("p", { class: "dim", text: "Open a job in Review first, then switch to Painting Editor." }));
+    return;
+  }
+  var moments = S.review.moments || [];
+  if (moments.length === 0) {
+    main.appendChild(h("p", { id: "camera-empty", class: "dim", text: "This job has no moments to edit." }));
+    return;
+  }
+  var sel = h("select", { id: "camera-moment" }, moments.map(function (m) { return h("option", { value: m.id, text: m.id + " (" + m.picture + ")" }); }));
+  var moves = ["push-in", "pull-out", "pan-left", "pan-right", "tilt-up", "tilt-down", "drift"];
+  var speeds = ["slow", "medium", "fast"];
+  var moveSel = h("select", { id: "camera-move" }, moves.map(function (m) { return h("option", { value: m, text: m }); }));
+  var speedSel = h("select", { id: "camera-speed" }, speeds.map(function (s) { return h("option", { value: s, text: s }); }));
+  var fx = h("input", { id: "focus-x", type: "number", min: "0", max: "1", step: "0.05", value: "0.25" });
+  var fy = h("input", { id: "focus-y", type: "number", min: "0", max: "1", step: "0.05", value: "0.25" });
+  var fw = h("input", { id: "focus-w", type: "number", min: "0.1", max: "1", step: "0.05", value: "0.5" });
+  var fh = h("input", { id: "focus-h", type: "number", min: "0.1", max: "1", step: "0.05", value: "0.5" });
+  var previewImg = h("img", { id: "camera-preview", alt: "Moment painting" });
+  previewImg.style.maxWidth = "640px"; previewImg.style.display = "block";
+  function sync() {
+    var m = moments.filter(function (x) { return x.id === sel.value; })[0] || moments[0];
+    var cam = m.camera || {};
+    moveSel.value = cam.move || "drift";
+    speedSel.value = cam.speed || "slow";
+    var f = cam.focus || { x: 0.25, y: 0.25, w: 0.5, h: 0.5 };
+    fx.value = String(f.x); fy.value = String(f.y); fw.value = String(f.w); fh.value = String(f.h);
+    if (m.mediaUrl) { previewImg.src = m.mediaUrl; previewImg.hidden = false; } else previewImg.hidden = true;
+  }
+  sel.addEventListener("change", sync);
+  var save = h("button", { id: "camera-save", type: "button", text: "Save to camera.json", on: { click: function () {
+    showError(null);
+    var camera = { move: moveSel.value, speed: speedSel.value, focus: { x: Number(fx.value), y: Number(fy.value), w: Number(fw.value), h: Number(fh.value) } };
+    api("/api/camera", { job: S.jobPath, momentId: sel.value, camera: camera })
+      .then(function () { return loadReview(); }, function (err) { showError(err, true); });
+  } } });
+  main.appendChild(h("div", { class: "editor-box", id: "camera-editor" },
+    h("h3", { text: "Painting camera editor (writes camera.json)" }),
+    h("div", { class: "editor-row" }, h("label", {}, "Moment", sel), h("label", {}, "Move", moveSel), h("label", {}, "Speed", speedSel)),
+    h("div", { class: "editor-row" }, h("label", {}, "Focus X", fx), h("label", {}, "Y", fy), h("label", {}, "W", fw), h("label", {}, "H", fh), save),
+    previewImg));
+  sync();
+}
+
 function route() {
   if (!S.folder) return viewSetup();
   if (location.hash === "#settings") return viewSettings();
+  if (location.hash === "#camera") return viewCamera();
   return viewReview();
 }
 
