@@ -2,7 +2,7 @@
 
 All four packages publish to npm at one version: `@asset-studio/formats`, `@asset-studio/player`, `@asset-studio/cli` and `@asset-studio/studio`.
 
-0.1.0 and the 0.2.0 of formats and player were published by hand. 0.2.1 published formats and player only (npm refused cli). From 0.2.2 the `release.yml` workflow publishes all four with npm trusted publishing (GitHub Actions OIDC, no environment, no `NPM_TOKEN`) and provenance.
+0.1.0 and the 0.2.0 of formats and player were published by hand. 0.2.1 published formats and player only (npm refused cli). From 0.2.2 the `release.yml` workflow publishes all four with npm trusted publishing (GitHub Actions OIDC, no `NPM_TOKEN`) and provenance. From 0.2.3 the workflow runs in the reviewer-gated `release` GitHub environment (`main` only).
 
 ## One-time npm setup
 
@@ -11,10 +11,10 @@ On npmjs.com, for each of the four packages, add a Trusted Publisher (Settings, 
 - Organization or user: `bpaksi`
 - Repository: `asset-studio`
 - Workflow filename: `release.yml` (filename only, including `.yml`; not a path)
-- Environment: leave blank (no environment)
+- Environment: `release` (matches `environment: release` in `release.yml`)
 - Allowed actions: check **Allow `npm publish`**. Trusted publisher configurations created after 2026-09-03 default to `npm stage publish` only; direct `npm publish` is opt-in. This repo's Release workflow runs `npm publish`, so a new config that leaves that box unchecked will reject the first OIDC run. See [Trusted publishing for npm packages](https://docs.npmjs.com/trusted-publishers/).
 
-If the workflow's publish PUT fails with an npm `E404`, that package's trusted publisher does not match. Check the user, the repository name (without the owner), the `release.yml` filename only, a blank environment, and that **Allow `npm publish`** is ticked.
+If the workflow's publish PUT fails with an npm `E404`, that package's trusted publisher does not match. Check the user, the repository name (without the owner), the `release.yml` filename only, environment `release`, and that **Allow `npm publish`** is ticked.
 
 Formats and player have theirs. A package must exist on npm before it can have a trusted publisher, so `@asset-studio/cli` and `@asset-studio/studio` need a one-time hand publish of a throwaway version first:
 
@@ -33,7 +33,7 @@ After the first OIDC publish succeeds, npm recommends Settings, Publishing acces
 
 The workflow stops before publishing anything if the four versions differ or if any of the four is already on npm, so a re-run of an already-published version stops early. Only an npm E404 counts as "not published"; any other error stops the run. It then installs Chromium for the studio tests, runs `pnpm check` and `node scripts/smoke-pack.mjs`, packs all four, and publishes formats, player, cli, studio in that order. If a publish fails part-way, some packages are already on npm: bump all four to the next patch and run again; do not republish by hand.
 
-Follow-up, not done: run the workflow in a GitHub environment with required reviewers (and add it to each Trusted Publisher) so a publish needs a second approval.
+The `release` GitHub environment requires reviewer approval and allows deployments from `main` only.
 
 ## Smoke test
 

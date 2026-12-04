@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.3
+
+Phase 0 hardening release across `@asset-studio/formats`, `@asset-studio/player`, `@asset-studio/cli` and `@asset-studio/studio` (PR #52; closes #34–#39):
+
+- **Cross-platform audio conversion (#34):** prefers macOS `afconvert`/`afinfo` and falls back to `ffmpeg`/`ffprobe` on Linux and Windows (or macOS without `afconvert`), throwing `AS-VOICE-7` only when neither backend is installed.
+- **Cache-first voice render (#35):** checks `tts-cache/` before instantiating the remote TTS provider, so 100% cached voice renders succeed without `GEMINI_API_KEY`.
+- **Studio `AS-FAKE-3` warning (#36):** approving an asset from `fake.json` in `@asset-studio/studio` logs `AS-FAKE-3` and displays a warning banner in the UI.
+- **Technical QA gate (#37):** new `asset-studio qa <job> [--drafts] [--max-kb <n>] [--json]` command and `export --strict [--max-kb <n>]` flag validating store hashes (`AS-QA-1`), profile/index pixel dimensions (`AS-QA-2`), optional image byte budgets (`AS-QA-3`), glow-mask grayscale (`AS-QA-4`), and glow/painting size alignment (`AS-QA-5`).
+- **Release environment gate & live smoke (#38):** `release.yml` runs in the reviewer-gated `release` GitHub environment (`main` only); added opt-in manual `pnpm smoke:live -- --confirm-spend`.
+- **Programmatic library APIs & studio-mode flags (#39):** exported `renderJob`, `exportJob`, `qaJob`, and `readLedger` from `@asset-studio/cli`; added `--skip-missing-masters` to `render` for graceful studio-mode `AS-GLOW-2` handling; documented multi-profile variant ID guidance in `docs/export-contract.md`.
+
 ## 0.2.2
 
 First full release of all four packages together: `@asset-studio/formats`, `@asset-studio/player`, `@asset-studio/cli` and `@asset-studio/studio`, all at `0.2.2`, published by the release workflow with provenance. The 0.2.1 run published only formats and player; npm refused cli (a trusted-publisher setting did not match) and studio was never attempted. So the first real release of `@asset-studio/cli` and `@asset-studio/studio` is 0.2.2, and formats and player 0.2.2 are unchanged from 0.2.1. The content below is the same as 0.2.1.
