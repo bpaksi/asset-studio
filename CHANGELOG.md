@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0
+
+Phase 1 release across `@asset-studio/formats`, `@asset-studio/player`, `@asset-studio/cli` and `@asset-studio/studio` (P2 S10–S15; PRs #55, #56; closes #40–#44):
+
+- **Asset contract v3 (`chin`, S10 / #40):** optional `chin` (`0..1` from top) on `avatarManifestSchema` and `indexEntrySchema` (backwards-compatible with v1/v2 folders), `setChin` CLI library helper, and `chin` exported in `export-index.json`.
+- **Talking avatars & Rhubarb alignment (S11 / #41):** `talkingAvatarSpecs(job)` derives talking avatars only for voiced speaker+mood pairs; Rhubarb aligner (`RHUBARB_PATH` / `PATH`, `AS-ALIGN-1` when missing, fake aligner under `ASSET_STUDIO_FAKE_PROVIDERS=1`); `render --only avatar` builds contract v3 folders validated by `validateAvatar`; `export` copies `avatars/<folder>/`.
+- **AI mouth frames & proposed `chin` (S12 / #42):** `render --only avatar --ai` generates 8 mouth edits composited strictly inside the anchor box (`pasteMouthIntoAnchor`, byte-for-byte identical outside) and proposes a draft `chin` on portraits and avatars.
+- **`<Painting>` player & Studio editors (S13 / #43):** `<Painting>` component and camera clock in `@asset-studio/player` (7 named moves, drawn camera-track contract v1, CSS transforms only, 1–2 Hz organic glow flicker with reduced-motion support); Studio Painting Camera Editor (`camera.json`, exported by `export`), portrait Chin Line editor, and soft-brush canvas Glow Mask painter.
+- **Standalone `asset-studio` agent skill (S14 / #44):** added `skills/asset-studio/SKILL.md` with installation instructions in `README.md`.
+- **CI Node 24 actions:** upgraded `actions/checkout@v7`, `pnpm/action-setup@v6`, and `actions/setup-node@v6`.
+
 ## 0.2.3
 
 Phase 0 hardening release across `@asset-studio/formats`, `@asset-studio/player`, `@asset-studio/cli` and `@asset-studio/studio` (PR #52; closes #34–#39):

@@ -1,6 +1,6 @@
 {
   "name": "@asset-studio/studio",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "description": "Local web studio for reviewing asset-studio work: look, listen, approve, reject.",
   "license": "MIT",
   "repository": {
