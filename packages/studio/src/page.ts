@@ -47,8 +47,7 @@ body {
 
 /* Top Chrome */
 header.studio-header {
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: 30;
   display: flex;
   align-items: center;
@@ -56,8 +55,7 @@ header.studio-header {
   gap: 14px;
   padding: 0 18px;
   height: 52px;
-  background: rgba(18, 21, 26, 0.94);
-  backdrop-filter: blur(10px);
+  background: var(--bg-elev);
   border-bottom: 1px solid var(--line);
 }
 .header-left, .header-right { display: flex; align-items: center; gap: 10px; min-width: 0; }
