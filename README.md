@@ -4,11 +4,11 @@ A story-neutral CLI and local web studio that turn a job (a cast, lines, picture
 
 This repo was `talking-avatar`. From 0.2.0 the packages are published under `@asset-studio`; `@talking-avatar/*` 0.1.0 is deprecated. See [plans/P2-asset-studio.md](plans/P2-asset-studio.md) for the 0.2/0.3 roadmap, [docs/studio-workflow.md](docs/studio-workflow.md) for the asset creation and iteration workflow, and [plans/P3-studio-workflow.md](plans/P3-studio-workflow.md) for the 0.2.x hardening and 0.4 studio-workflow plan.
 
-Status: **0.4.0** published for all four packages — [`@asset-studio/formats`](packages/formats/README.md), [`@asset-studio/player`](packages/player/README.md) (`<TalkingAvatar>` and `<Painting>`, built on [asset contract v3](docs/asset-contract.md)), [`@asset-studio/cli`](packages/cli/README.md), and [`@asset-studio/studio`](packages/studio/README.md). See `docs/sdlc.md`, `docs/lip-sync-best-practices.md`, `plans/` and [CHANGELOG.md](CHANGELOG.md).
+Status: **0.5.0** published for all four packages — [`@asset-studio/formats`](packages/formats/README.md), [`@asset-studio/player`](packages/player/README.md) (`<TalkingAvatar>` and `<Painting>`, built on [asset contract v3](docs/asset-contract.md)), [`@asset-studio/cli`](packages/cli/README.md), and [`@asset-studio/studio`](packages/studio/README.md). See `docs/sdlc.md`, `docs/lip-sync-best-practices.md`, `plans/` and [CHANGELOG.md](CHANGELOG.md).
 
 ```sh
-pnpm add @asset-studio/formats@0.4.0 @asset-studio/player@0.4.0
-pnpm add -D @asset-studio/cli@0.4.0 @asset-studio/studio@0.4.0
+pnpm add @asset-studio/formats@0.5.0 @asset-studio/player@0.5.0
+pnpm add -D @asset-studio/cli@0.5.0 @asset-studio/studio@0.5.0
 ```
 
 Package manager: pnpm. `pnpm check` runs lint, typecheck, and tests. To release: bump all four packages to the same version, merge to `main`, and run the Release workflow. See [docs/releasing.md](docs/releasing.md).
