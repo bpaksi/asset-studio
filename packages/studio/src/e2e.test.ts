@@ -442,9 +442,21 @@ describe("S7-01..07 the main flow, started by the CLI, at 1440x900", () => {
       await expect
         .poll(() => page.locator("#decoded").innerText())
         .toBe(`${w}×${h}`);
+      // Default Fit mode preserves aspect ratio within the browser pane.
+      const [fnw, fnh, fbw, fbh] = await natural(page, "#preview");
+      expect([fnw, fnh]).toEqual([w, h]);
+      expect(Math.abs(fbw / fbh - w / h)).toBeLessThan(0.03);
+      // Samsung TV (1024x600) preset frames at 1024/600 aspect ratio while preserving image aspect ratio.
+      await page.locator("#viewport-preset").selectOption("samsung-tv");
+      const [snw, snh, sbw, sbh] = await natural(page, "#preview");
+      expect([snw, snh]).toEqual([w, h]);
+      expect(Math.abs(sbw / sbh - w / h)).toBeLessThan(0.03);
+      // 1:1 Native mode shows the exact declared size.
+      await page.locator("#viewport-preset").selectOption("native");
       const [nw, nh, bw, bh] = await natural(page, "#preview");
       expect([nw, nh]).toEqual([w, h]);
-      expect([bw, bh]).toEqual([w, h]); // shown at its declared size
+      expect([bw, bh]).toEqual([w, h]);
+      await page.locator("#viewport-preset").selectOption("fit");
       const file = idx[key]?.file as string;
       decodedFormats[key] = sniff(join(store, file));
       expect(decodedFormats[key]).toBe(`webp ${w}x${h}`);
@@ -499,6 +511,7 @@ describe("S7-01..07 the main flow, started by the CLI, at 1440x900", () => {
   it("S7-04 the grayscale mask overlays its painting at the known lit rectangle", async () => {
     await pick(page, "glow.stair");
     await page.locator("#stage").waitFor();
+    await page.locator("#viewport-preset").selectOption("native");
     await expect
       .poll(() => page.locator("#decoded").innerText())
       .toBe("1920×1080");
@@ -724,6 +737,8 @@ describe("S7-04/06 failure cases at 1440x900", () => {
       writeFileSync(ws.indexPath, JSON.stringify(idx, null, 2));
       await open();
       await pick(page, "glow.stair");
+      await page.locator("#stage").waitFor();
+      await page.locator("#viewport-preset").selectOption("native");
       await expect
         .poll(() => page.locator("#decoded").innerText())
         .toBe("1920×1080");

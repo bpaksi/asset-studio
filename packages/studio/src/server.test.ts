@@ -20,7 +20,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type Library, realLibrary } from "./library.js";
-import { type StudioServer, startStudio } from "./server.js";
+import { type StudioHost, type StudioServer, startStudio } from "./server.js";
 import {
   buildWorkspace,
   hashTree,
@@ -47,13 +47,14 @@ afterEach(async () => {
 });
 
 const boot = async (
-  opts: { library?: Library; folder?: string | null } = {},
+  opts: { library?: Library; folder?: string | null; host?: StudioHost } = {},
 ) => {
   studio = await startStudio({
     env: ws.env,
     cwd: ws.root,
     workFolder: opts.folder === null ? undefined : (opts.folder ?? ws.work),
     ...(opts.library ? { library: opts.library } : {}),
+    ...(opts.host ? { host: opts.host } : {}),
     stderr: (t) => logged.push(t),
   });
   running = true;
@@ -583,6 +584,85 @@ describe("S7-06 failure and stale review", () => {
     });
     expect(((await res.json()) as Json).error.code).toBe("AS-STUDIO-4");
     expect((await get("/nope")).json.error.code).toBe("AS-STUDIO-8");
+  });
+});
+
+describe("workflow & pack discovery APIs", () => {
+  it("lists host packs and work-folder jobs with status counts, and opens via host.preparePack", async () => {
+    writeFileSync(
+      join(ws.work, "fixture-story", "asset-job.json"),
+      readFileSync(ws.jobPath),
+    );
+    const preparePack = vi.fn(async (storyId: string) => ({
+      jobPath: ws.jobPath,
+      summary: `Prepared ${storyId}`,
+      lines: [`needs: 10 assets`],
+    }));
+    await boot({
+      host: {
+        listPacks: () => [
+          { id: "base", label: "Base Campaign", description: "Main story" },
+          { id: "fixture-story", label: "Fixture Story", jobPath: ws.jobPath },
+        ],
+        preparePack,
+      },
+    });
+
+    const state = (await get("/api/state")).json;
+    expect(state.capabilities.hostPacks).toBe(true);
+    expect(state.capabilities.hostPrepare).toBe(true);
+
+    const packsRes = await get("/api/packs");
+    expect(packsRes.res.status).toBe(200);
+    const ids = packsRes.json.packs.map((p: Json) => p.id);
+    expect(ids).toEqual(["base", "fixture-story"]);
+    const fixturePack = packsRes.json.packs.find(
+      (p: Json) => p.id === "fixture-story",
+    );
+    expect(fixturePack.counts.total).toBe(10);
+    expect(fixturePack.counts.final).toBe(3);
+
+    const opened = await post("/api/packs/open", { story: "base" });
+    expect(opened.res.status).toBe(200);
+    expect(preparePack).toHaveBeenCalledWith("base");
+    expect(opened.json.review.story).toBe("fixture-story");
+    expect(opened.json.summary).toBe("Prepared base");
+  });
+
+  it("runs dry-run render, QA (drafts & finals), and host packStory", async () => {
+    const packStory = vi.fn(
+      async (storyId: string, opts: { drafts?: boolean }) => ({
+        ok: true,
+        summary: `Packed ${storyId} (drafts=${Boolean(opts.drafts)})`,
+        lines: ["wrote assets/index.json"],
+      }),
+    );
+    await boot({ host: { packStory } });
+
+    const dry = await post("/api/workflow/render", {
+      job: ws.jobPath,
+      ai: true,
+      dryRun: true,
+    });
+    expect(dry.res.status).toBe(200);
+    expect(dry.json.ok).toBe(true);
+    expect(dry.json.dryRun).toBe(true);
+    expect(typeof dry.json.estimate.estimatedUsd).toBe("number");
+
+    const qaDrafts = await post("/api/workflow/qa", {
+      job: ws.jobPath,
+      drafts: true,
+    });
+    expect(qaDrafts.res.status).toBe(200);
+    expect(qaDrafts.json.report.checked).toBeGreaterThan(0);
+
+    const packed = await post("/api/workflow/pack", {
+      job: ws.jobPath,
+      drafts: false,
+    });
+    expect(packed.res.status).toBe(200);
+    expect(packed.json.mode).toBe("host-pack");
+    expect(packStory).toHaveBeenCalledWith("fixture-story", { drafts: false });
   });
 });
 

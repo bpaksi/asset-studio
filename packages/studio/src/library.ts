@@ -26,6 +26,10 @@ export type Library = Pick<
   setStage?: typeof cli.setStage;
   readAnnotations?: typeof cli.readAnnotations;
   addAnnotation?: typeof cli.addAnnotation;
+  renderJob?: typeof cli.renderJob;
+  estimateRenderCost?: typeof cli.estimateRenderCost;
+  qaJob?: typeof cli.qaJob;
+  exportJob?: typeof cli.exportJob;
 };
 
 export const realLibrary: Library = {
@@ -43,6 +47,10 @@ export const realLibrary: Library = {
   setStage: cli.setStage,
   readAnnotations: cli.readAnnotations,
   addAnnotation: cli.addAnnotation,
+  renderJob: cli.renderJob,
+  estimateRenderCost: cli.estimateRenderCost,
+  qaJob: cli.qaJob,
+  exportJob: cli.exportJob,
   workPaths: cli.workPaths,
   resolveWorkFolder: cli.resolveWorkFolder,
   savedWorkFolder: cli.savedWorkFolder,

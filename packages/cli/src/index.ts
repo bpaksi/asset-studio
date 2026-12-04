@@ -34,7 +34,11 @@ export {
   type QaReport,
   qaJob,
 } from "./qa/qa.js";
-export { type RenderJobOptions, renderJob } from "./render/command.js";
+export {
+  estimateRenderCost,
+  type RenderJobOptions,
+  renderJob,
+} from "./render/command.js";
 export { readLedger } from "./render/fake-ledger.js";
 export type { RenderKind, RenderOutcome } from "./render/registry.js";
 export {
