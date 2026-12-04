@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0
+
+Phase 2 studio production workflow release across `@asset-studio/formats`, `@asset-studio/player`, `@asset-studio/cli` and `@asset-studio/studio` (P3 W1–W6; PRs #51, #58, #59; closes #45–#50):
+
+- **Multi-stage lifecycle & `takes[]` version history (W1 / #45):** additive `stage` (`concept`, `greybox`, `draft`, `in-review`, `final`, `archived`) and preserved `takes[]` history on `index.json`; added `pickTake`, `setStage`, and `asset-studio pick <job> <id> --take <n>`.
+- **Structured Art Bible & cross-asset `referenceAssets` chaining (W2 / #49):** extended `job.style` (`negative`, `palette`, `lighting`, `framing`, `byKind`), `profiles[].safeZones`, and cycle-checked `referenceAssets[]` with topological AI rendering and automatic upstream image attachment.
+- **Audio LUFS mastering & QA (W3 / #48):** pure-TS PCM16 `measurePcm16`, `trimSilencePcm16`, and `normalizePcm16` wired into voice rendering (`job.audio` targets + `audioMetrics`), plus `AS-QA-6` (clipping) and `AS-QA-7` (LUFS deviation > 3 LU) checks in `asset-studio qa`.
+- **Studio visual review upgrade (W4 / #46):** Contact Sheet grid with multi-select batch actions, A/B take comparison & take picker, toggleable safe-zone overlays (TV 90%, 8:9 center crop, lower-third caption band, custom profile zones), and audio LUFS/peak readout.
+- **Visual redlining & timestamped audio annotations (W5 / #47):** `annotations.json` (`annotationSchema`), `addAnnotation` / `readAnnotations`, Studio redline bounding-box overlays, and automatic formatted redo notes in `notes.json`.
+- **Multi-candidate generation, spend guardrails & batch review (W6 / #50):** `--takes <n>`, `--dry-run`, and `--max-cost <usd>` (`AS-BUDGET-1`) on `render`, plus `POST /api/batch` and `POST /api/stage` in Studio.
+- **Workflow documentation:** added `docs/studio-workflow.md` and `plans/P3-studio-workflow.md`.
+
 ## 0.3.0
 
 Phase 1 release across `@asset-studio/formats`, `@asset-studio/player`, `@asset-studio/cli` and `@asset-studio/studio` (P2 S10–S15; PRs #55, #56; closes #40–#44):
