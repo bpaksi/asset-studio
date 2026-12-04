@@ -55,6 +55,7 @@ import {
 import { parseWav, pcmToWav } from "../tts/wav.js";
 import { type AudioConverter, defaultAudioConverter } from "./audio.js";
 import { fakeConverter } from "./fake-audio.js";
+import { measurePcm16, normalizePcm16, trimSilencePcm16 } from "./mastering.js";
 
 export type VoiceDeps = {
   providers: TtsProviderRegistry;
@@ -170,6 +171,7 @@ function decode(wav: Uint8Array): ReturnType<typeof parseWav> {
 }
 
 async function renderLine(
+  job: Job,
   line: JobLine,
   voice: { provider: string; voiceId: string; style?: string },
   model: string | undefined,
@@ -251,8 +253,21 @@ async function renderLine(
   } catch (error) {
     return fail("AS-VOICE-6", (error as Error).message);
   }
-  const master = pcmToWav(spliced.pcm16, spliced.sampleRate, spliced.channels);
-  const frames = spliced.pcm16.byteLength / (2 * spliced.channels);
+  let pcm16 = spliced.pcm16;
+  const audioCfg = job.audio;
+  const lineTargetLufs =
+    audioCfg?.byKind?.line?.targetLufs ?? audioCfg?.targetLufs;
+  const lineTruePeakDb =
+    audioCfg?.byKind?.line?.truePeakDb ?? audioCfg?.truePeakDb ?? -1.0;
+  if (audioCfg?.trimSilence === true) {
+    pcm16 = trimSilencePcm16(pcm16, spliced.sampleRate, spliced.channels);
+  }
+  if (lineTargetLufs !== undefined) {
+    pcm16 = normalizePcm16(pcm16, lineTargetLufs, lineTruePeakDb);
+  }
+  const measured = measurePcm16(pcm16);
+  const master = pcmToWav(pcm16, spliced.sampleRate, spliced.channels);
+  const frames = pcm16.byteLength / (2 * spliced.channels);
   const m4a = await deps.converter.wavToM4a(master);
 
   writeAtomic(join(paths.root, "masters", `${line.id}.wav`), master);
@@ -269,6 +284,15 @@ async function renderLine(
       voiceId: voice.voiceId,
       style: voice.style ?? null,
       model: resolvedModel ?? null,
+      targetLufs: lineTargetLufs ?? null,
+      trimSilence: audioCfg?.trimSilence ?? false,
+    },
+    provider: voice.provider,
+    ...(resolvedModel === undefined ? {} : { model: resolvedModel }),
+    audioMetrics: {
+      lufs: measured.lufs,
+      truePeakDb: measured.truePeakDb,
+      clipped: measured.clipped,
     },
   });
   // A good render replaces an earlier caption-only record.
@@ -391,6 +415,7 @@ export function createVoiceRenderer(fixedDeps?: VoiceDeps): Renderer {
         }
         try {
           await renderLine(
+            job,
             line,
             voice,
             model,

@@ -206,6 +206,28 @@ export async function qaJob(
       }
     }
 
+    if (entry.audioMetrics !== undefined) {
+      if (entry.audioMetrics.clipped) {
+        issues.push({
+          id: k.key,
+          code: "AS-QA-6",
+          message: `audio is clipped (truePeakDb ${entry.audioMetrics.truePeakDb} dBFS).`,
+        });
+      }
+      const targetLufs =
+        job.audio?.byKind?.[k.kind]?.targetLufs ?? job.audio?.targetLufs;
+      if (
+        targetLufs !== undefined &&
+        Math.abs(entry.audioMetrics.lufs - targetLufs) > 3
+      ) {
+        issues.push({
+          id: k.key,
+          code: "AS-QA-7",
+          message: `audio loudness ${entry.audioMetrics.lufs} LUFS deviates from target ${targetLufs} LUFS by more than 3 LU.`,
+        });
+      }
+    }
+
     if (issues.length === beforeCount) passed += 1;
   }
 

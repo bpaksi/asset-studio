@@ -58,6 +58,8 @@ export const jobCastMemberSchema = z.strictObject({
   moods: z.array(segmentSchema("mood")),
   portraits: z.array(jobPortraitSchema).optional(),
   references: z.array(text).optional(),
+  /** Cross-asset reference IDs (P3 #49): approved/latest store image of another asset in this job. */
+  referenceAssets: z.array(assetIdSchema).optional(),
 });
 
 export const jobLineSchema = z.strictObject({
@@ -76,6 +78,8 @@ export const jobPictureSchema = z.strictObject({
   source: text.optional(),
   prompt: text.optional(),
   glow: z.boolean().optional(),
+  /** Cross-asset reference IDs (P3 #49): rendered before this picture and attached in AI mode. */
+  referenceAssets: z.array(assetIdSchema).optional(),
 });
 
 export const jobMomentSchema = z
@@ -106,16 +110,47 @@ export const jobSoundSchema = z.strictObject({
   source: text,
 });
 
+export const safeZoneSchema = z.strictObject({
+  label: text,
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+  w: z.number().gt(0).max(1),
+  h: z.number().gt(0).max(1),
+});
+
 export const jobProfileSchema = z.strictObject({
   ...noStatus,
   width: z.number().int().positive(),
   height: z.number().int().positive(),
+  /** Optional in-context framing/safe-zone guides shown in Studio (P3 #46/#49). */
+  safeZones: z.array(safeZoneSchema).optional(),
 });
 
 export const jobStyleSchema = z.strictObject({
   ...noStatus,
   picture: text,
   references: z.array(text).optional(),
+  /** Structured Art Bible fields (P3 #49). */
+  negative: text.optional(),
+  palette: text.optional(),
+  lighting: text.optional(),
+  framing: text.optional(),
+  byKind: z.record(text, text).optional(),
+});
+
+export const jobAudioMasteringSchema = z.strictObject({
+  targetLufs: z.number().min(-40).max(-6).optional(),
+  truePeakDb: z.number().min(-12).max(0).optional(),
+  trimSilence: z.boolean().optional(),
+  byKind: z
+    .record(
+      text,
+      z.strictObject({
+        targetLufs: z.number().min(-40).max(-6).optional(),
+        truePeakDb: z.number().min(-12).max(0).optional(),
+      }),
+    )
+    .optional(),
 });
 
 /** `painting.n1-house` -> `glow.n1-house`. Only `<kind>.<entry>` ids have one. */
@@ -133,6 +168,7 @@ export const jobSchema = z
       error: "source must be sha256:<64 lowercase hex digits>",
     }),
     style: jobStyleSchema.optional(),
+    audio: jobAudioMasteringSchema.optional(),
     profiles: z.record(segmentSchema("profile name"), jobProfileSchema),
     cast: z.array(jobCastMemberSchema),
     lines: z.array(jobLineSchema),
@@ -248,6 +284,61 @@ export const jobSchema = z
         );
       }
     });
+
+    // Cross-asset referenceAssets (P3 #49): must exist and have no cycles.
+    const imageAssetIds = new Set<string>(pictureIds);
+    for (const member of job.cast) {
+      if (member.moods.length === 0) continue;
+      imageAssetIds.add(`portrait.${member.id}`);
+      for (const mood of member.moods) {
+        if (mood !== "neutral")
+          imageAssetIds.add(`portrait.${member.id}~${mood}`);
+      }
+    }
+    const deps = new Map<string, string[]>();
+    job.pictures.forEach((picture, index) => {
+      const refs = picture.referenceAssets ?? [];
+      deps.set(picture.id, refs);
+      refs.forEach((refId, r) => {
+        if (!imageAssetIds.has(refId)) {
+          issue(
+            ["pictures", index, "referenceAssets", r],
+            `picture "${picture.id}": referenceAsset "${refId}" is not a picture or portrait in this job`,
+          );
+        }
+      });
+    });
+    job.cast.forEach((member, index) => {
+      const refs = member.referenceAssets ?? [];
+      if (member.moods.length > 0) deps.set(`portrait.${member.id}`, refs);
+      refs.forEach((refId, r) => {
+        if (!imageAssetIds.has(refId)) {
+          issue(
+            ["cast", index, "referenceAssets", r],
+            `cast "${member.id}": referenceAsset "${refId}" is not a picture or portrait in this job`,
+          );
+        }
+      });
+    });
+    const visiting = new Set<string>();
+    const visited = new Set<string>();
+    const hasCycle = (node: string): boolean => {
+      if (visiting.has(node)) return true;
+      if (visited.has(node)) return false;
+      visiting.add(node);
+      for (const next of deps.get(node) ?? []) {
+        if (hasCycle(next)) return true;
+      }
+      visiting.delete(node);
+      visited.add(node);
+      return false;
+    };
+    for (const id of deps.keys()) {
+      if (hasCycle(id)) {
+        issue(["pictures"], `referenceAssets cycle detected involving "${id}"`);
+        break;
+      }
+    }
   });
 
 export type Job = z.infer<typeof jobSchema>;

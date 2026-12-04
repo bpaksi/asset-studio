@@ -17,6 +17,14 @@ export type ImageRequest = {
   prompt?: string;
   /** The job's `style.picture` text. */
   style?: string;
+  /** Structured Art Bible fields from `job.style` (P3 #49). */
+  artBible?: {
+    negative?: string;
+    palette?: string;
+    lighting?: string;
+    framing?: string;
+    kindStyle?: string;
+  };
   /** Style references first, then (for a still) the cast member's references. */
   references: ImageInput[];
   /** Cast member name and mood, for a still or mouth frame. */

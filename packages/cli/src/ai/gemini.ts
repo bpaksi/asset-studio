@@ -38,6 +38,18 @@ export function buildPrompt(req: ImageRequest): string {
   }
   if (req.prompt !== undefined) lines.push(`Subject: ${req.prompt}`);
   if (req.style !== undefined) lines.push(`Style: ${req.style}`);
+  if (req.artBible !== undefined) {
+    if (req.artBible.kindStyle !== undefined)
+      lines.push(`Kind direction: ${req.artBible.kindStyle}`);
+    if (req.artBible.palette !== undefined)
+      lines.push(`Palette: ${req.artBible.palette}`);
+    if (req.artBible.lighting !== undefined)
+      lines.push(`Lighting: ${req.artBible.lighting}`);
+    if (req.artBible.framing !== undefined)
+      lines.push(`Framing: ${req.artBible.framing}`);
+    if (req.artBible.negative !== undefined)
+      lines.push(`Avoid (negative): ${req.artBible.negative}`);
+  }
   if (req.references.length > 0) {
     lines.push(
       `Reference images are attached in this order: ${req.references.map((r) => r.name).join(", ")}.`,
