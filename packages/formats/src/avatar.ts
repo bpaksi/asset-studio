@@ -60,6 +60,8 @@ export const avatarManifestSchema = z.object({
   mouths: avatarMouthsSchema,
   mouthMode: mouthModeSchema.optional(),
   captionTheme: z.string().min(1).optional(),
+  /** Asset contract v3 (P2 S10): optional chin line, 0..1 from the top of the portrait. */
+  chin: z.number().min(0).max(1).optional(),
   lines: z.array(avatarLineSchema).superRefine((lines, ctx) => {
     const seen = new Set<string>();
     lines.forEach((line, index) => {

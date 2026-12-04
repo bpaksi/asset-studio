@@ -40,6 +40,7 @@ export type { RenderKind, RenderOutcome } from "./render/registry.js";
 export {
   readIndex,
   readNotes,
+  setChin,
   type WorkPaths,
   workPaths,
 } from "./store/store.js";

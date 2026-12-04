@@ -9,8 +9,8 @@ export type ImageInput = {
 
 /** What the provider is asked to make. */
 export type ImageRequest = {
-  /** `picture` is a painting or other art, `still` a cast mood still, `mask` a glow mask. */
-  kind: "picture" | "still" | "mask";
+  /** `picture` is a painting or other art, `still` a cast mood still, `mask` a glow mask, `mouth` an avatar mouth frame. */
+  kind: "picture" | "still" | "mask" | "mouth";
   /** The job's asset ID (not the per-profile key). */
   id: string;
   /** The job's prompt for this asset, if it has one. */
@@ -19,14 +19,18 @@ export type ImageRequest = {
   style?: string;
   /** Style references first, then (for a still) the cast member's references. */
   references: ImageInput[];
-  /** Cast member name and mood, for a still. */
+  /** Cast member name and mood, for a still or mouth frame. */
   subject?: { name: string; mood: string };
   /** Redo notes for this ID only. */
   notes: string[];
-  /** The size to make. For a mask: the painting's exact size. */
+  /** The size to make. For a mask or mouth: the paired image's exact size. */
   size: Dimensions;
-  /** For a mask: the painting it lights. */
+  /** For a mask or mouth: the paired painting or portrait. */
   painting?: Uint8Array;
+  /** For a mouth frame (P2 S12): the target mouth shape (e.g. `AH`, `MBP`, `REST`). */
+  mouthShape?: string;
+  /** For a mouth frame (P2 S12): normalized mouth anchor box (0..1). */
+  anchor?: { x: number; y: number; w: number; h: number };
 };
 
 export interface ImageProvider {
@@ -37,5 +41,7 @@ export interface ImageProvider {
   generate(request: ImageRequest): Promise<{
     image: Uint8Array;
     mimeType?: string;
+    /** Optional AI-proposed chin line (0..1 from top) for portraits/avatars (P2 S12). */
+    chin?: number;
   }>;
 }

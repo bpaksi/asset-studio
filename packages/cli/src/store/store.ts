@@ -314,6 +314,8 @@ export type DraftInput = {
   size: NonNullable<IndexEntry["size"]>;
   /** What made the file (provider, prompt, source hashes...). */
   inputs: unknown;
+  /** Optional chin height (0..1 from top) on portraits/avatars (contract v3, P2 S10). */
+  chin?: number;
 };
 
 /**
@@ -382,6 +384,7 @@ function recordDraftLocked(
     return { entry: current, reused: true };
   }
   const stored = putFile(paths.store, draft.data, draft.ext);
+  const chin = draft.chin ?? current?.chin;
   const entry: IndexEntry = {
     kind: draft.kind,
     file: stored.file,
@@ -389,7 +392,32 @@ function recordDraftLocked(
     inputsHash: hash,
     status: "draft",
     notes: current?.notes ?? [],
+    ...(chin === undefined ? {} : { chin }),
   };
   writeIndex(paths, { ...index, [draft.id]: entry });
   return { entry, reused: false };
+}
+
+/** Set or update the `chin` line (0..1 from top) on an existing index entry (P2 S10/S13). */
+export function setChin(
+  paths: WorkPaths,
+  id: string,
+  chin: number,
+): IndexEntry {
+  if (!Number.isFinite(chin) || chin < 0 || chin > 1) {
+    throw new CliError(
+      "AS-CHIN-1",
+      `chin must be between 0 and 1, got ${chin}.`,
+    );
+  }
+  return withStoryLock(paths, () => {
+    const index = readIndex(paths);
+    const current = index[id];
+    if (current === undefined) {
+      throw new CliError("AS-ID-2", `"${id}" has no entry in the index yet.`);
+    }
+    const updated: IndexEntry = { ...current, chin };
+    writeIndex(paths, { ...index, [id]: updated });
+    return updated;
+  });
 }

@@ -66,6 +66,8 @@ export {
   type JobPicture,
   type JobSound,
   jobSchema,
+  type TalkingAvatarSpec,
+  talkingAvatarSpecs,
 } from "./job.js";
 export { captionOnlyLine } from "./line.js";
 export { applyOverrides, type OverridesFile } from "./overrides.js";

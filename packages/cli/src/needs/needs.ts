@@ -7,6 +7,7 @@ import {
   type IndexEntry,
   type Job,
   jobSchema,
+  talkingAvatarSpecs,
 } from "@asset-studio/formats";
 
 import { CliError, EXIT_USAGE } from "../config/errors.js";
@@ -148,7 +149,10 @@ export function formatNeeds(needs: readonly Need[]): string {
 }
 
 function requireDecidable(job: Job, paths: WorkPaths, id: string) {
-  if (!assetKeys(job).some((asset) => asset.key === id)) {
+  const known =
+    assetKeys(job).some((asset) => asset.key === id) ||
+    talkingAvatarSpecs(job).some((spec) => spec.id === id);
+  if (!known) {
     throw new CliError("AS-ID-1", `"${id}" is not an asset ID in this job.`);
   }
   const index = readIndex(paths);

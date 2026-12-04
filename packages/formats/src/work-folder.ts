@@ -43,6 +43,8 @@ export const indexEntrySchema = z
       .nullable(),
     status: assetStatusSchema,
     notes,
+    /** Asset contract v3 (P2 S10): optional chin height (0..1 from top) on portraits/avatars. */
+    chin: z.number().min(0).max(1).optional(),
   })
   .superRefine((entry, ctx) => {
     const expectEmpty = entry.status === "missing";

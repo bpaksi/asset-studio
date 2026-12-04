@@ -321,16 +321,16 @@ export function createAiRenderer(fixedDeps?: AiDeps): Renderer {
         if (unit.subject !== undefined) request.subject = { ...unit.subject };
         if (painting !== undefined) request.painting = painting;
 
-        let image: Uint8Array;
+        let reply: Awaited<ReturnType<ImageProvider["generate"]>>;
         try {
-          image = (await provider.generate(request)).image;
+          reply = await provider.generate(request);
         } catch (error) {
           throw new CliError(
             "AS-AI-4",
             `${unit.id}: the image request failed: ${redact(error instanceof Error ? error.message : String(error))}`,
           );
         }
-        const bytes = Buffer.from(image);
+        const bytes = Buffer.from(reply.image);
 
         // Check the output before anything is stored.
         let decoded: Dimensions;
@@ -428,6 +428,8 @@ export function createAiRenderer(fixedDeps?: AiDeps): Renderer {
                 `${key}: unknown profile "${profile}".`,
               );
             }
+            const proposedChin =
+              unit.kind === "still" ? (reply.chin ?? 0.7) : undefined;
             recordDraft(paths, {
               id: key,
               kind: kindOfIndex,
@@ -441,6 +443,7 @@ export function createAiRenderer(fixedDeps?: AiDeps): Renderer {
                 height: target.height,
                 profile,
               },
+              ...(proposedChin === undefined ? {} : { chin: proposedChin }),
             });
           });
         }

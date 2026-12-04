@@ -29,6 +29,7 @@ const seedOf = (req: ImageRequest): Buffer =>
         req.style,
         req.notes,
         req.size,
+        req.mouthShape ?? null,
         req.painting === undefined
           ? null
           : createHash("sha256").update(req.painting).digest("hex"),
@@ -76,7 +77,11 @@ export function createFakeImageProvider(
       const image = await sharp(raw, { raw: { width, height, channels: 3 } })
         .png()
         .toBuffer();
-      return { image, mimeType: "image/png" };
+      return {
+        image,
+        mimeType: "image/png",
+        ...(req.kind === "still" ? { chin: 0.7 } : {}),
+      };
     },
   };
 }

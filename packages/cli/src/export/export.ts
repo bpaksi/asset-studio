@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -12,7 +13,11 @@ import {
 } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
-import type { IndexEntry, Job } from "@asset-studio/formats";
+import {
+  type IndexEntry,
+  type Job,
+  talkingAvatarSpecs,
+} from "@asset-studio/formats";
 
 import { CliError } from "../config/errors.js";
 import { assetKeys } from "../needs/needs.js";
@@ -28,6 +33,10 @@ export type ExportEntry = {
   /** Lines only: from the job. */
   speaker?: string;
   text?: string;
+  /** Portraits/avatars (contract v3, P2 S10): optional chin line 0..1 from top. */
+  chin?: number;
+  /** Avatars (P2 S11): relative folder path `avatars/<id>` in the export directory. */
+  avatar?: string;
 };
 
 export type ExportIndex = {
@@ -128,6 +137,7 @@ export function exportJob(
   const wanted = options.drafts ? ["final", "draft"] : ["final"];
   const assets: Record<string, ExportEntry> = {};
   const copies = new Map<string, string>();
+  const avatarCopies = new Map<string, string>();
 
   for (const { key, assetId: id, kind } of assetKeys(job)) {
     const entry = index[key];
@@ -152,8 +162,38 @@ export function exportJob(
       size: entry.size,
       status: entry.status as "final" | "draft",
       ...(line === undefined ? {} : { speaker: line.speaker, text: line.text }),
+      ...(entry.chin === undefined ? {} : { chin: entry.chin }),
     };
     copies.set(entry.file, match[1] as string);
+  }
+
+  for (const spec of talkingAvatarSpecs(job)) {
+    const entry = index[spec.id];
+    if (entry === undefined || !wanted.includes(entry.status)) continue;
+    const match = entry.file === null ? null : STORE_NAME.exec(entry.file);
+    if (entry.file === null || match === null || entry.size === null) {
+      throw new CliError(
+        "AS-EXPORT-2",
+        `"${spec.id}" is ${entry.status} but its index entry has no valid store file.`,
+      );
+    }
+    const srcAvatarDir = join(paths.root, "avatars", spec.folder);
+    if (!existsSync(srcAvatarDir)) {
+      throw new CliError(
+        "AS-EXPORT-2",
+        `"${spec.id}" is ${entry.status} but its avatar folder ${srcAvatarDir} is missing.`,
+      );
+    }
+    assets[spec.id] = {
+      kind: "avatar",
+      file: entry.file,
+      size: entry.size,
+      status: entry.status as "final" | "draft",
+      avatar: `avatars/${spec.folder}`,
+      ...(entry.chin === undefined ? {} : { chin: entry.chin }),
+    };
+    copies.set(entry.file, match[1] as string);
+    avatarCopies.set(spec.folder, srcAvatarDir);
   }
 
   const doc: ExportIndex = {
@@ -188,6 +228,11 @@ export function exportJob(
         );
       }
       writeFileSync(join(staging, file), bytes);
+    }
+    for (const [folder, srcDir] of avatarCopies) {
+      const destDir = join(staging, "avatars", folder);
+      mkdirSync(dirname(destDir), { recursive: true });
+      cpSync(srcDir, destDir, { recursive: true });
     }
     writeFileSync(
       join(staging, EXPORT_INDEX_FILE),

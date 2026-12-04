@@ -1,6 +1,6 @@
-# asset-studio asset contract v2
+# asset-studio asset contract v3
 
-Status: **v2** (current). v1 is locked; v2 is the new version. It changes one thing: `portrait` and `mouths/*` may be WebP as well as PNG. Everything else is as in v1, so every valid v1 folder is a valid v2 folder.
+Status: **v3** (current, P2 S10). v1 and v2 are locked; v3 adds one optional field on `manifest.json`: `chin` (a number `0..1`, the chin's height from the top of the portrait). `@asset-studio/player` ignores `chin`; consumers may lint it. Everything else is as in v2, so every valid v1/v2 folder is a valid v3 folder.
 
 This is the file contract between the artist (Illusionist) and the code: `@asset-studio/formats` validates it, `@asset-studio/player` plays it, and consumers such as Bloodtower serve it as static files. It covers the first slice (S2 + thin S5). The fuller `cast.yaml` / `script.yaml` / `line.json` pipeline in [plans/P1-plan.md](../plans/P1-plan.md) still applies to the CLI.
 
