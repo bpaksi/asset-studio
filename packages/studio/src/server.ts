@@ -277,7 +277,18 @@ export async function startStudio(
         `"${key}" changed while it was being saved; check it and try again.`,
       );
     }
-    sendJson(res, 200, { ok: true, id: key, status: want });
+    let warning: { code: string; message: string } | undefined;
+    if (action === "approve" && lib.readLedger?.(paths).includes(key)) {
+      const message = `${key} is placeholder media from a fake run (ASSET_STUDIO_FAKE_PROVIDERS=1); do not ship it.`;
+      log("AS-FAKE-3", message);
+      warning = { code: "AS-FAKE-3", message };
+    }
+    sendJson(res, 200, {
+      ok: true,
+      id: key,
+      status: want,
+      ...(warning === undefined ? {} : { warning }),
+    });
   };
 
   const media: Handler = (req, res, url) => {

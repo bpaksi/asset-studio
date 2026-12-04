@@ -1,10 +1,12 @@
 name: release
 
 # Manual only. Publishes @asset-studio/formats, player, cli and studio, in that
-# order, via npm trusted publishing (GitHub OIDC, workflow release.yml, no
-# environment). This job does not use a registry secret. It refuses to start if
-# any of the four versions is already on npm. If a publish fails part-way, bump
-# all four to the next patch and run again.
+# order, via npm trusted publishing (GitHub OIDC, workflow release.yml, GitHub
+# environment `release` with required reviewers). This job does not use a
+# registry secret. Ensure each npm package's trusted-publisher rule lists
+# environment `release`. It refuses to start if any of the four versions is
+# already on npm. If a publish fails part-way, bump all four to the next patch
+# and run again.
 on:
   workflow_dispatch:
 
@@ -15,6 +17,7 @@ permissions:
 jobs:
   publish:
     if: github.ref == 'refs/heads/main'
+    environment: release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

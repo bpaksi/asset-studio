@@ -15,6 +15,7 @@ import { captionOnlyLine, type Job } from "@asset-studio/formats";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { main } from "../bin/cli.js";
+import { CliError } from "../config/errors.js";
 import type { RenderOutcome } from "../render/registry.js";
 import { clearRenderers, registerRenderer } from "../render/registry.js";
 import { readIndex, readNotes, workPaths } from "../store/store.js";
@@ -625,6 +626,62 @@ describe("job sounds", () => {
     });
     await run(job, deps());
     expect(readIndex(paths)["sound.bell"]?.status).toBe("final");
+  });
+});
+
+describe("cache-first voice render (H2 #35)", () => {
+  it("succeeds without GEMINI_API_KEY when all segments hit tts-cache", async () => {
+    const job = makeJob([{ id: "line.cached", text: "Already cached." }]);
+    const seeded = {
+      ...fakeProvider("fake-a"),
+      model: "gemini-3.8-flash-tts",
+    };
+    const first = await run(job, deps(seeded));
+    expect(first.outcome).toEqual({ rendered: 1, failed: 0 });
+
+    // Second run: registry throws AS-VOICE-1 if create() is called, but describes model/voices.
+    const throwingDeps: VoiceDeps = {
+      providers: providerRegistry(
+        {
+          "fake-a": () => {
+            throw new CliError("AS-VOICE-1", "GEMINI_API_KEY is not set.");
+          },
+        },
+        {
+          "fake-a": () => ({
+            model: "gemini-3.8-flash-tts",
+            voices: ["Voice-A"],
+          }),
+        },
+      ),
+      converter: stubConverter,
+    };
+    const second = await run(job, throwingDeps);
+    expect(second.outcome).toEqual({ rendered: 1, failed: 0 });
+    expect(second.ctx.err).toBe("");
+  });
+
+  it("still fails with AS-VOICE-1 on a cache miss when GEMINI_API_KEY is unset", async () => {
+    const job = makeJob([{ id: "line.uncached", text: "Not in cache." }]);
+    const throwingDeps: VoiceDeps = {
+      providers: providerRegistry(
+        {
+          "fake-a": () => {
+            throw new CliError("AS-VOICE-1", "GEMINI_API_KEY is not set.");
+          },
+        },
+        {
+          "fake-a": () => ({
+            model: "gemini-3.8-flash-tts",
+            voices: ["Voice-A"],
+          }),
+        },
+      ),
+      converter: stubConverter,
+    };
+    const result = await run(job, throwingDeps);
+    expect(result.outcome).toEqual({ rendered: 0, failed: 1 });
+    expect(result.ctx.err).toContain("AS-VOICE-1: line.uncached");
   });
 });
 

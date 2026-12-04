@@ -2,6 +2,7 @@
 // importing it registers the command (see registry.ts).
 import "../render/command.js";
 import "../export/command.js";
+import "../qa/command.js";
 import "../studio-command/command.js";
 import "../picture/render.js";
 import "../voice/render.js";

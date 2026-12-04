@@ -15,6 +15,12 @@ export {
   setWorkFolder,
 } from "./config/settings.js";
 export {
+  type ExportEntry,
+  type ExportIndex,
+  type ExportResult,
+  exportJob,
+} from "./export/export.js";
+export {
   type AssetKey,
   approve,
   assetKeys,
@@ -22,6 +28,15 @@ export {
   profileKey,
   reject,
 } from "./needs/needs.js";
+export {
+  type QaIssue,
+  type QaOptions,
+  type QaReport,
+  qaJob,
+} from "./qa/qa.js";
+export { type RenderJobOptions, renderJob } from "./render/command.js";
+export { readLedger } from "./render/fake-ledger.js";
+export type { RenderKind, RenderOutcome } from "./render/registry.js";
 export {
   readIndex,
   readNotes,
