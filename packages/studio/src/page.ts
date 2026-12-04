@@ -19,6 +19,8 @@ button:disabled { opacity:.4; cursor:not-allowed; }
 button.secondary { background:var(--panel); color:var(--fg); border:1px solid var(--line); }
 #error { border:1px solid var(--bad); color:var(--bad); background:#2a1717; padding:8px 12px; border-radius:4px; margin:0 0 12px; white-space:pre-wrap; }
 #error[hidden] { display:none; }
+#warning { border:1px solid #d4a72c; color:#ffe9a8; background:#3a301a; padding:8px 12px; border-radius:4px; margin:0 0 12px; white-space:pre-wrap; }
+#warning[hidden] { display:none; }
 #layout { display:grid; grid-template-columns:520px minmax(0,1fr); gap:20px; align-items:start; }
 table { border-collapse:collapse; width:100%; }
 th, td { text-align:left; padding:5px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
@@ -92,6 +94,15 @@ function showError(err, alsoLog) {
   if (alsoLog) api("/api/client-error", { code: err.code, message: err.message }).catch(function (e) { box.textContent += "\n" + e.code + ": " + e.message; });
 }
 
+function showWarning(warn) {
+  var box = $("#warning");
+  if (!box) return;
+  if (!warn) { box.hidden = true; box.textContent = ""; box.removeAttribute("data-code"); return; }
+  box.hidden = false;
+  box.setAttribute("data-code", warn.code);
+  box.textContent = warn.code + ": " + warn.message;
+}
+
 function shell(view) {
   app.textContent = "";
   var nav = h("header", {}, h("h1", { text: "asset-studio" }));
@@ -100,7 +111,7 @@ function shell(view) {
     nav.appendChild(h("a", { id: "nav-settings", href: "#settings", text: "Settings" }));
   }
   app.appendChild(nav);
-  var main = h("main", {}, h("p", { id: "error", role: "alert", hidden: true }));
+  var main = h("main", {}, h("p", { id: "error", role: "alert", hidden: true }), h("p", { id: "warning", role: "status", hidden: true }));
   app.appendChild(main);
   return main;
 }
@@ -317,12 +328,16 @@ function decide(row, action, extra) {
   S.busy = true;
   ["#approve", "#reject"].forEach(function (s) { var b = $(s); if (b) b.disabled = true; });
   showError(null);
+  showWarning(null);
   var body = { job: S.jobPath, id: row.key, file: row.file, status: row.status };
   for (var k in extra) body[k] = extra[k];
-  return api("/api/" + action, body).then(function () { return null; }, function (err) { return err; })
-    .then(function (err) {
+  return api("/api/" + action, body).then(function (data) { return { err: null, warning: data && data.warning ? data.warning : null }; }, function (err) { return { err: err, warning: null }; })
+    .then(function (res) {
       S.busy = false;
-      return loadReview().then(function () { if (err) showError(err, true); });
+      return loadReview().then(function () {
+        if (res.err) showError(res.err, true);
+        if (res.warning) showWarning(res.warning);
+      });
     });
 }
 

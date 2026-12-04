@@ -221,6 +221,7 @@ async function renderPictures(
         profiles,
         sourceSize,
         ai: where.ai,
+        skipMissingMasters: where.skipMissingMasters === true,
       });
     }
   }
@@ -236,6 +237,7 @@ async function renderGlow(
     profiles: string[];
     sourceSize: Dimensions;
     ai: boolean;
+    skipMissingMasters: boolean;
   },
 ): Promise<void> {
   const dot = p.pictureId.indexOf(".");
@@ -248,13 +250,16 @@ async function renderGlow(
     mask = await readMask(glowId, path, { id: p.pictureId, ...p.sourceSize });
   } catch (error) {
     // No hand-placed mask: under `--ai`, or once AI mode has made one, that is
-    // AI mode's to fill, not a failure. Plain `render` still reports AS-GLOW-2.
-    if (
-      error instanceof CliError &&
-      error.code === "AS-GLOW-2" &&
-      (p.ai || existsSync(join(mastersDir(paths), "ai", `${glowId}.png`)))
-    ) {
-      return;
+    // AI mode's to fill, not a failure. With `--skip-missing-masters`, warn and
+    // leave the mask missing so other assets finish cleanly.
+    if (error instanceof CliError && error.code === "AS-GLOW-2") {
+      if (p.ai || existsSync(join(mastersDir(paths), "ai", `${glowId}.png`))) {
+        return;
+      }
+      if (p.skipMissingMasters) {
+        ctx.stderr(`AS-GLOW-2 (skipped): ${error.message}\n`);
+        return;
+      }
     }
     maskError = error;
   }

@@ -42,14 +42,18 @@ import {
   createFakeTtsProvider,
   fakeProvidersOn,
 } from "../tts/fake.js";
-import { geminiFromEnv } from "../tts/gemini.js";
+import {
+  DEFAULT_GEMINI_MODEL,
+  GEMINI_VOICES,
+  geminiFromEnv,
+} from "../tts/gemini.js";
 import {
   providerRegistry,
   type TtsProvider,
   type TtsProviderRegistry,
 } from "../tts/provider.js";
 import { parseWav, pcmToWav } from "../tts/wav.js";
-import { type AudioConverter, afconvertConverter } from "./audio.js";
+import { type AudioConverter, defaultAudioConverter } from "./audio.js";
 import { fakeConverter } from "./fake-audio.js";
 
 export type VoiceDeps = {
@@ -70,12 +74,23 @@ export const defaultVoiceDeps = (
       }
     : realVoiceDeps();
 
+const describeGemini = (env: Readonly<Record<string, string | undefined>>) => ({
+  model: env.GEMINI_TTS_MODEL ?? DEFAULT_GEMINI_MODEL,
+  voices: GEMINI_VOICES,
+});
+
 const realVoiceDeps = (): VoiceDeps => ({
-  providers: providerRegistry({
-    "gemini-tts": (env) => geminiFromEnv(env),
-    gemini: (env) => geminiFromEnv(env),
-  }),
-  converter: afconvertConverter,
+  providers: providerRegistry(
+    {
+      "gemini-tts": (env) => geminiFromEnv(env),
+      gemini: (env) => geminiFromEnv(env),
+    },
+    {
+      "gemini-tts": describeGemini,
+      gemini: describeGemini,
+    },
+  ),
+  converter: defaultAudioConverter,
 });
 
 /** Remove the secret from text before it can reach a log or a file. */
@@ -157,13 +172,15 @@ function decode(wav: Uint8Array): ReturnType<typeof parseWav> {
 async function renderLine(
   line: JobLine,
   voice: { provider: string; voiceId: string; style?: string },
-  provider: TtsProvider,
+  model: string | undefined,
+  getProvider: () => TtsProvider,
   paths: WorkPaths,
   deps: VoiceDeps,
 ): Promise<void> {
   const cacheDir = join(paths.root, "tts-cache");
   const parts: (SpeechPcm | SilencePcm)[] = [];
   let format: string | undefined;
+  let resolvedModel = model;
   for (const step of audioSplicePlan(line.text)) {
     if (step.type === "silence") {
       parts.push({ type: "silence", seconds: step.seconds });
@@ -182,12 +199,14 @@ async function renderLine(
     if (voice.style !== undefined) material.style = voice.style;
     const cacheFile = join(
       cacheDir,
-      `${sha256(`${ttsCacheMaterial(material)}|model=${provider.model ?? ""}`)}.wav`,
+      `${sha256(`${ttsCacheMaterial(material)}|model=${resolvedModel ?? ""}`)}.wav`,
     );
     let wav: Uint8Array;
     if (existsSync(cacheFile)) {
       wav = readFileSync(cacheFile);
     } else {
+      const provider = getProvider();
+      resolvedModel = provider.model;
       const request: { text: string; voiceId: string; style?: string } = {
         text: step.text,
         voiceId: voice.voiceId,
@@ -249,7 +268,7 @@ async function renderLine(
       provider: voice.provider,
       voiceId: voice.voiceId,
       style: voice.style ?? null,
-      model: provider.model ?? null,
+      model: resolvedModel ?? null,
     },
   });
   // A good render replaces an earlier caption-only record.
@@ -324,6 +343,15 @@ export function createVoiceRenderer(fixedDeps?: VoiceDeps): Renderer {
       };
       const providers = new Map<string, TtsProvider>();
 
+      const getProvider = (providerId: string): TtsProvider => {
+        let provider = providers.get(providerId);
+        if (provider === undefined) {
+          provider = deps.providers.create(providerId, ctx.env);
+          providers.set(providerId, provider);
+        }
+        return provider;
+      };
+
       for (const line of job.lines) {
         let voice: ReturnType<typeof preflight>;
         try {
@@ -332,20 +360,29 @@ export function createVoiceRenderer(fixedDeps?: VoiceDeps): Renderer {
           report(line.id, error);
           continue;
         }
+        const info = deps.providers.describe?.(voice.provider, ctx.env);
+        let model = info?.model;
         try {
-          let provider = providers.get(voice.provider);
-          if (provider === undefined) {
-            provider = deps.providers.create(voice.provider, ctx.env);
-            providers.set(voice.provider, provider);
-          }
-          if (
-            provider.voices !== undefined &&
-            !provider.voices.includes(voice.voiceId)
-          ) {
-            fail(
-              "AS-VOICE-4",
-              `unknown voice "${voice.voiceId}" for provider "${voice.provider}".`,
-            );
+          const voices = info?.voices;
+          if (voices !== undefined) {
+            if (!voices.includes(voice.voiceId)) {
+              fail(
+                "AS-VOICE-4",
+                `unknown voice "${voice.voiceId}" for provider "${voice.provider}".`,
+              );
+            }
+          } else if (info === undefined) {
+            const provider = getProvider(voice.provider);
+            model = provider.model;
+            if (
+              provider.voices !== undefined &&
+              !provider.voices.includes(voice.voiceId)
+            ) {
+              fail(
+                "AS-VOICE-4",
+                `unknown voice "${voice.voiceId}" for provider "${voice.provider}".`,
+              );
+            }
           }
         } catch (error) {
           // Missing key (AS-VOICE-1) or unknown voice: nothing was called.
@@ -356,12 +393,18 @@ export function createVoiceRenderer(fixedDeps?: VoiceDeps): Renderer {
           await renderLine(
             line,
             voice,
-            providers.get(voice.provider) as TtsProvider,
+            model,
+            () => getProvider(voice.provider),
             paths,
             deps,
           );
           rendered += 1;
         } catch (error) {
+          if (error instanceof CliError && error.code === "AS-VOICE-1") {
+            // Missing key on a cache miss: nothing was called, do not write caption-only.
+            report(line.id, error);
+            continue;
+          }
           report(line.id, error);
           // Caption-only: text, fallback words, audio null, no cues. The index
           // entry stays as it was (missing, or the earlier good draft).

@@ -20,11 +20,24 @@ export interface TtsProvider {
 }
 
 /**
+ * Static provider metadata that needs no credentials (used to check cache
+ * keys and voice IDs before instantiating a remote provider).
+ */
+export type TtsProviderInfo = {
+  model?: string;
+  voices?: readonly string[];
+};
+
+/**
  * Builds providers by id for one run. `create` throws a CliError (for example
  * AS-VOICE-1 for a missing key) when the provider cannot be used.
  */
 export type TtsProviderRegistry = {
   has(id: string): boolean;
+  describe?(
+    id: string,
+    env: Readonly<Record<string, string | undefined>>,
+  ): TtsProviderInfo | undefined;
   create(
     id: string,
     env: Readonly<Record<string, string | undefined>>,
@@ -36,9 +49,17 @@ export function providerRegistry(
     string,
     (env: Readonly<Record<string, string | undefined>>) => TtsProvider
   >,
+  descriptors?: Record<
+    string,
+    (env: Readonly<Record<string, string | undefined>>) => TtsProviderInfo
+  >,
 ): TtsProviderRegistry {
   return {
     has: (id) => Object.hasOwn(factories, id),
+    describe(id, env) {
+      const fn = descriptors?.[id];
+      return fn === undefined ? undefined : fn(env);
+    },
     create(id, env) {
       const factory = factories[id];
       if (factory === undefined) throw new Error(`unknown provider ${id}`);

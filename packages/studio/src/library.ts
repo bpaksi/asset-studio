@@ -16,7 +16,9 @@ export type Library = Pick<
   | "resolveWorkFolder"
   | "savedWorkFolder"
   | "setWorkFolder"
->;
+> & {
+  readLedger?: typeof cli.readLedger;
+};
 
 export const realLibrary: Library = {
   approve: cli.approve,
@@ -24,6 +26,7 @@ export const realLibrary: Library = {
   loadJob: cli.loadJob,
   readIndex: cli.readIndex,
   readNotes: cli.readNotes,
+  readLedger: cli.readLedger,
   workPaths: cli.workPaths,
   resolveWorkFolder: cli.resolveWorkFolder,
   savedWorkFolder: cli.savedWorkFolder,

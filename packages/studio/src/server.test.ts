@@ -384,6 +384,20 @@ describe("S7-05 approve and reject through the library", () => {
       if (row.mediaUrl) await get(row.mediaUrl).catch(() => {});
     expect(hashTree(ws.root)).toEqual(before);
   });
+
+  it("approving a fake-provider asset logs and returns AS-FAKE-3 warning (H3 #36)", async () => {
+    await boot();
+    writeFileSync(
+      join(paths().root, "fake.json"),
+      JSON.stringify({ keys: ["painting.stair"] }),
+    );
+    const { res, json } = await decision("approve", "painting.stair");
+    expect(res.status).toBe(200);
+    expect(json.ok).toBe(true);
+    expect(json.status).toBe("final");
+    expect(json.warning).toMatchObject({ code: "AS-FAKE-3" });
+    expect(logged.join("")).toContain("AS-FAKE-3");
+  });
 });
 
 describe("S7-06 failure and stale review", () => {

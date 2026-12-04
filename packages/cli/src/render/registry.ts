@@ -10,7 +10,13 @@ import type { WorkPaths } from "../store/store.js";
  * `--ai`. A source renderer reads `ai` to leave what AI mode will fill (for
  * example a missing hand-placed glow mask) instead of failing it.
  */
-export type RenderJob = { jobPath: string; jobDir: string; ai: boolean };
+export type RenderJob = {
+  jobPath: string;
+  jobDir: string;
+  ai: boolean;
+  /** In studio mode (non-AI), warn and skip missing hand-placed glow masters instead of failing AS-GLOW-2. */
+  skipMissingMasters?: boolean;
+};
 
 /**
  * Resolve a path written in the job (`art/x.png`, `ref/y.webp`, `sfx/z.wav`)
