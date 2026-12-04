@@ -1,6 +1,6 @@
 {
   "name": "@asset-studio/player",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "description": "<TalkingAvatar> React player for asset-studio character folders.",
   "license": "MIT",
   "repository": {
