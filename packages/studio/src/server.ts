@@ -56,6 +56,7 @@ const TYPES: Record<string, string> = {
 };
 
 const MAX_BODY = 64 * 1024;
+const MAX_MASK_BODY = 4 * 1024 * 1024;
 const STORE_FILE = /^([0-9a-f]{64})\.([a-z0-9]+)$/;
 const STORY = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -78,12 +79,13 @@ const sendJson = (res: ServerResponse, status: number, body: unknown) => {
 
 async function readBody(
   req: IncomingMessage,
+  limit = MAX_BODY,
 ): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > MAX_BODY) {
+    if (size > limit) {
       throw studioError("AS-STUDIO-4", "The request body is too large.");
     }
     chunks.push(chunk as Buffer);
@@ -306,6 +308,87 @@ export async function startStudio(
     );
   };
 
+  const saveCamera: Handler = async (req, res) => {
+    const body = await readBody(req);
+    const folder = effectiveFolder();
+    const { job } = readJob(body.job);
+    const momentId = text(body, "momentId");
+    if (!job.moments.some((m) => m.id === momentId)) {
+      throw studioError(
+        "AS-ID-1",
+        `"${momentId}" is not a moment in this job.`,
+      );
+    }
+    if (typeof body.camera !== "object" || body.camera === null) {
+      throw studioError("AS-STUDIO-4", `"camera" must be an object.`);
+    }
+    const paths = lib.workPaths(folder, job.story);
+    if (lib.setCameraEdit === undefined) {
+      throw studioError("AS-STUDIO-10", "Camera editing is not available.");
+    }
+    const edits = lib.setCameraEdit(
+      paths,
+      momentId,
+      body.camera as Parameters<NonNullable<Library["setCameraEdit"]>>[2],
+    );
+    sendJson(res, 200, { ok: true, momentId, camera: edits[momentId] });
+  };
+
+  const saveChin: Handler = async (req, res) => {
+    const body = await readBody(req);
+    const folder = effectiveFolder();
+    const { job } = readJob(body.job);
+    const key = text(body, "id");
+    const chin = body.chin;
+    if (typeof chin !== "number" || !Number.isFinite(chin)) {
+      throw studioError(
+        "AS-STUDIO-4",
+        `"chin" must be a number between 0 and 1.`,
+      );
+    }
+    const paths = lib.workPaths(folder, job.story);
+    if (lib.setChin === undefined) {
+      throw studioError("AS-STUDIO-10", "Chin editing is not available.");
+    }
+    const updated = lib.setChin(paths, key, chin);
+    sendJson(res, 200, { ok: true, id: key, chin: updated.chin });
+  };
+
+  const saveGlow: Handler = async (req, res) => {
+    const body = await readBody(req, MAX_MASK_BODY);
+    const folder = effectiveFolder();
+    const { job } = readJob(body.job);
+    const key = text(body, "id");
+    const pngBase64 = text(body, "pngBase64");
+    const width = body.width;
+    const height = body.height;
+    if (
+      typeof width !== "number" ||
+      typeof height !== "number" ||
+      !Number.isInteger(width) ||
+      !Number.isInteger(height) ||
+      width <= 0 ||
+      height <= 0
+    ) {
+      throw studioError(
+        "AS-STUDIO-4",
+        "width and height must be positive integers.",
+      );
+    }
+    if (lib.saveGlowMask === undefined) {
+      throw studioError("AS-STUDIO-10", "Glow mask saving is not available.");
+    }
+    const paths = lib.workPaths(folder, job.story);
+    const bytes = Buffer.from(pngBase64, "base64");
+    const entry = await lib.saveGlowMask(paths, key, bytes, { width, height });
+    sendJson(res, 200, {
+      ok: true,
+      id: key,
+      file: entry.file,
+      status: entry.status,
+    });
+  };
+
   const clientError: Handler = async (req, res) => {
     const body = await readBody(req);
     // One log line, no control characters: the page's text must not forge log lines.
@@ -359,6 +442,9 @@ export async function startStudio(
     else if (where === "GET /api/review") await review(req, res, url);
     else if (where === "POST /api/approve") await decide(req, res, "approve");
     else if (where === "POST /api/reject") await decide(req, res, "reject");
+    else if (where === "POST /api/camera") await saveCamera(req, res, url);
+    else if (where === "POST /api/chin") await saveChin(req, res, url);
+    else if (where === "POST /api/glow-mask") await saveGlow(req, res, url);
     else if (where === "POST /api/client-error")
       await clientError(req, res, url);
     else if (method === "GET" && url.pathname.startsWith("/media/")) {

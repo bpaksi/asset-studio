@@ -10,4 +10,10 @@ Status: 0.2.0 of [`@asset-studio/formats`](packages/formats/README.md) (schemas 
 pnpm add @asset-studio/formats@0.2.0 @asset-studio/player@0.2.0
 ```
 
-Package manager: pnpm. `pnpm check` runs lint, typecheck, and tests. To release: bump `formats` and `player` to the same version, merge to `main`, and run the Release workflow. See [docs/releasing.md](docs/releasing.md). License: MIT.
+Package manager: pnpm. `pnpm check` runs lint, typecheck, and tests. To release: bump all four packages to the same version, merge to `main`, and run the Release workflow. See [docs/releasing.md](docs/releasing.md).
+
+## Agent skill
+
+Install the standalone `asset-studio` skill from [skills/asset-studio/SKILL.md](skills/asset-studio/SKILL.md) by copying or symlinking `skills/asset-studio/` into your repo's `.claude/skills/asset-studio/` (or user skills directory).
+
+License: MIT.

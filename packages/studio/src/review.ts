@@ -1,7 +1,12 @@
 import { statSync } from "node:fs";
 import { join } from "node:path";
 
-import type { AssetStatus, IndexEntry, Job } from "@asset-studio/formats";
+import type {
+  AssetStatus,
+  Camera,
+  IndexEntry,
+  Job,
+} from "@asset-studio/formats";
 
 import {
   type AssetKey,
@@ -36,6 +41,15 @@ export type ReviewRow = {
   mediaError: { code: string; message: string } | null;
   /** For a glow mask: the painting it overlays. */
   overlay: { key: string; mediaUrl: string | null } | null;
+  /** Contract v3 (P2 S10/S13): optional chin line 0..1 on portraits. */
+  chin: number | null;
+};
+
+export type MomentRow = {
+  id: string;
+  picture: string;
+  camera: Camera | null;
+  mediaUrl: string | null;
 };
 
 export type Review = {
@@ -43,6 +57,7 @@ export type Review = {
   jobPath: string;
   statuses: readonly AssetStatus[];
   rows: ReviewRow[];
+  moments: MomentRow[];
 };
 
 const IMAGE = new Set(["webp", "png", "jpg", "jpeg"]);
@@ -91,11 +106,24 @@ export function buildReview(
     const target = rowsByKey.get(owner);
     row.overlay = { key: owner, mediaUrl: target?.mediaUrl ?? null };
   }
+  const cameraEdits = lib.readCameraEdits?.(paths) ?? {};
+  const moments: MomentRow[] = job.moments.map((m) => {
+    const picRow =
+      rowsByKey.get(m.picture) ??
+      rows.find((r) => r.assetId === m.picture && r.mediaUrl !== null);
+    return {
+      id: m.id,
+      picture: m.picture,
+      camera: cameraEdits[m.id] ?? m.camera ?? null,
+      mediaUrl: picRow?.mediaUrl ?? null,
+    };
+  });
   return {
     story: job.story,
     jobPath,
     statuses: ["missing", "draft", "final", "rejected"],
     rows,
+    moments,
   };
 }
 
@@ -151,5 +179,6 @@ function buildRow(
     mediaUrl: url,
     mediaError,
     overlay: null,
+    chin: entry?.chin ?? null,
   };
 }

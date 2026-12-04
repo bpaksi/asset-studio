@@ -18,6 +18,10 @@ export type Library = Pick<
   | "setWorkFolder"
 > & {
   readLedger?: typeof cli.readLedger;
+  readCameraEdits?: typeof cli.readCameraEdits;
+  setCameraEdit?: typeof cli.setCameraEdit;
+  setChin?: typeof cli.setChin;
+  saveGlowMask?: typeof cli.saveGlowMask;
 };
 
 export const realLibrary: Library = {
@@ -27,6 +31,10 @@ export const realLibrary: Library = {
   readIndex: cli.readIndex,
   readNotes: cli.readNotes,
   readLedger: cli.readLedger,
+  readCameraEdits: cli.readCameraEdits,
+  setCameraEdit: cli.setCameraEdit,
+  setChin: cli.setChin,
+  saveGlowMask: cli.saveGlowMask,
   workPaths: cli.workPaths,
   resolveWorkFolder: cli.resolveWorkFolder,
   savedWorkFolder: cli.savedWorkFolder,

@@ -12,11 +12,16 @@ import { dirname, join } from "node:path";
 
 import {
   type AssetIndex,
+  type Camera,
+  type CameraEdits,
+  cameraEditsSchema,
+  cameraSchema,
   type IndexEntry,
   indexSchema,
   type Notes,
   notesSchema,
 } from "@asset-studio/formats";
+import sharp from "sharp";
 
 import { CliError } from "../config/errors.js";
 
@@ -420,4 +425,91 @@ export function setChin(
     writeIndex(paths, { ...index, [id]: updated });
     return updated;
   });
+}
+
+export const cameraEditsPath = (paths: WorkPaths): string =>
+  join(paths.root, "camera.json");
+
+/** Read `camera.json` (studio camera edits keyed by moment ID; DEC-840, P2 S13). */
+export function readCameraEdits(paths: WorkPaths): CameraEdits {
+  return readJsonFile(
+    cameraEditsPath(paths),
+    (data) => cameraEditsSchema.parse(data),
+    {},
+  );
+}
+
+/** Save one moment's camera edit to `camera.json` without modifying `asset-job.json`. */
+export function setCameraEdit(
+  paths: WorkPaths,
+  momentId: string,
+  camera: Camera,
+): CameraEdits {
+  const parsed = cameraSchema.safeParse(camera);
+  if (!parsed.success) {
+    throw new CliError(
+      "AS-CAMERA-1",
+      `Invalid camera for moment "${momentId}": ${parsed.error.issues[0]?.message ?? "schema error"}`,
+    );
+  }
+  return withStoryLock(
+    paths,
+    () => {
+      const current = readCameraEdits(paths);
+      const next: CameraEdits = { ...current, [momentId]: parsed.data };
+      const checked = cameraEditsSchema.safeParse(next);
+      if (!checked.success) {
+        throw new CliError(
+          "AS-CAMERA-1",
+          `Invalid moment ID "${momentId}": ${checked.error.issues[0]?.message ?? "schema error"}`,
+        );
+      }
+      const target = cameraEditsPath(paths);
+      mkdirSync(dirname(target), { recursive: true });
+      const tmp = `${target}.${randomUUID()}.tmp`;
+      writeFileSync(tmp, `${JSON.stringify(checked.data, null, 2)}\n`);
+      renameSync(tmp, target);
+      return checked.data;
+    },
+    { create: true },
+  );
+}
+
+/**
+ * Save a browser-painted glow mask (P2 S13): converts to grayscale at `size`,
+ * keeps the PNG master in `masters/<glowId>.png`, and records a lossless WebP draft.
+ */
+export async function saveGlowMask(
+  paths: WorkPaths,
+  glowId: string,
+  pngBytes: Uint8Array,
+  size: { width: number; height: number },
+): Promise<IndexEntry> {
+  const grayPng = await sharp(pngBytes)
+    .resize(size.width, size.height, { fit: "fill" })
+    .grayscale()
+    .toColorspace("srgb")
+    .png()
+    .toBuffer();
+  const grayWebp = await sharp(grayPng).webp({ lossless: true }).toBuffer();
+  const masterPath = join(paths.root, "masters", `${glowId}.png`);
+  mkdirSync(dirname(masterPath), { recursive: true });
+  const tmp = `${masterPath}.${randomUUID()}.tmp`;
+  writeFileSync(tmp, grayPng);
+  renameSync(tmp, masterPath);
+  const { entry } = recordDraft(paths, {
+    id: glowId,
+    kind: "glow",
+    data: grayWebp,
+    ext: "webp",
+    size,
+    inputs: {
+      renderer: "studio-glow-brush",
+      version: 1,
+      mask: sha256(grayPng),
+      width: size.width,
+      height: size.height,
+    },
+  });
+  return entry;
 }

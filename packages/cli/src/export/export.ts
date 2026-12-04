@@ -21,7 +21,13 @@ import {
 
 import { CliError } from "../config/errors.js";
 import { assetKeys } from "../needs/needs.js";
-import { readIndex, sha256, type WorkPaths } from "../store/store.js";
+import {
+  cameraEditsPath,
+  readCameraEdits,
+  readIndex,
+  sha256,
+  type WorkPaths,
+} from "../store/store.js";
 
 export const EXPORT_INDEX_FILE = "export-index.json";
 
@@ -238,6 +244,15 @@ export function exportJob(
       join(staging, EXPORT_INDEX_FILE),
       `${JSON.stringify(doc, null, 2)}\n`,
     );
+    if (existsSync(cameraEditsPath(paths))) {
+      const edits = readCameraEdits(paths);
+      if (Object.keys(edits).length > 0) {
+        writeFileSync(
+          join(staging, "camera.json"),
+          `${JSON.stringify(edits, null, 2)}\n`,
+        );
+      }
+    }
     const hadPrevious = existsSync(out);
     if (hadPrevious) renameSync(out, backup);
     try {

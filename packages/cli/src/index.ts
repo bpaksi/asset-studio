@@ -38,8 +38,12 @@ export { type RenderJobOptions, renderJob } from "./render/command.js";
 export { readLedger } from "./render/fake-ledger.js";
 export type { RenderKind, RenderOutcome } from "./render/registry.js";
 export {
+  cameraEditsPath,
+  readCameraEdits,
   readIndex,
   readNotes,
+  saveGlowMask,
+  setCameraEdit,
   setChin,
   type WorkPaths,
   workPaths,
