@@ -69,6 +69,9 @@ type Unit = {
   follows?: string;
   prompt?: string;
   references: string[];
+  /** Cross-asset reference IDs (P3 #49): resolved from the work-folder store after upstream renders. */
+  referenceAssets?: string[];
+  assetKind?: string;
   subject?: { name: string; mood: string };
 };
 
@@ -112,8 +115,15 @@ function planUnits(
         id,
         keys: [{ key: id, profile: "portrait" }],
         references: [...styleRefs, ...(member.references ?? [])],
+        assetKind: "portrait",
         subject: { name: member.name, mood },
       };
+      if (
+        member.referenceAssets !== undefined &&
+        member.referenceAssets.length > 0
+      ) {
+        unit.referenceAssets = [...member.referenceAssets];
+      }
       if (portrait?.prompt !== undefined) unit.prompt = portrait.prompt;
       units.push(unit);
     }
@@ -135,7 +145,14 @@ function planUnits(
         id: picture.id,
         keys,
         references: [...styleRefs],
+        assetKind: picture.kind,
       };
+      if (
+        picture.referenceAssets !== undefined &&
+        picture.referenceAssets.length > 0
+      ) {
+        unit.referenceAssets = [...picture.referenceAssets];
+      }
       if (picture.prompt !== undefined) unit.prompt = picture.prompt;
       units.push(unit);
     }
@@ -168,7 +185,21 @@ function planUnits(
       }
     }
   }
-  return units;
+  // Topologically order units so `referenceAssets` render before dependents (P3 #49).
+  const byId = new Map(units.map((u) => [u.id, u]));
+  const ordered: Unit[] = [];
+  const visited = new Set<string>();
+  const visit = (u: Unit) => {
+    if (visited.has(u.id)) return;
+    visited.add(u.id);
+    for (const refId of u.referenceAssets ?? []) {
+      const upstream = byId.get(refId);
+      if (upstream !== undefined) visit(upstream);
+    }
+    ordered.push(u);
+  };
+  for (const u of units) visit(u);
+  return ordered;
 }
 
 /** Where a mask's painting comes from: the picture whose glow it is. */
@@ -309,15 +340,53 @@ export function createAiRenderer(fixedDeps?: AiDeps): Renderer {
           );
         }
 
+        const refs = readReferences(where.jobDir, unit.id, unit.references);
+        if (
+          unit.referenceAssets !== undefined &&
+          unit.referenceAssets.length > 0
+        ) {
+          const liveIndex = readIndex(paths);
+          for (const refId of unit.referenceAssets) {
+            const refEntry = liveIndex[refId];
+            if (refEntry?.file != null) {
+              refs.push({
+                name: refId,
+                bytes: readFileSync(join(paths.store, refEntry.file)),
+              });
+            }
+          }
+        }
         const request: ImageRequest = {
           kind: unit.kind,
           id: unit.id,
-          references: readReferences(where.jobDir, unit.id, unit.references),
+          references: refs,
           notes,
           size: { ...size },
         };
         if (unit.prompt !== undefined) request.prompt = unit.prompt;
         if (style !== undefined && unit.kind !== "mask") request.style = style;
+        if (job.style !== undefined && unit.kind !== "mask") {
+          const kindStyle =
+            unit.assetKind === undefined
+              ? undefined
+              : job.style.byKind?.[unit.assetKind];
+          const artBible = {
+            ...(job.style.negative === undefined
+              ? {}
+              : { negative: job.style.negative }),
+            ...(job.style.palette === undefined
+              ? {}
+              : { palette: job.style.palette }),
+            ...(job.style.lighting === undefined
+              ? {}
+              : { lighting: job.style.lighting }),
+            ...(job.style.framing === undefined
+              ? {}
+              : { framing: job.style.framing }),
+            ...(kindStyle === undefined ? {} : { kindStyle }),
+          };
+          if (Object.keys(artBible).length > 0) request.artBible = artBible;
+        }
         if (unit.subject !== undefined) request.subject = { ...unit.subject };
         if (painting !== undefined) request.painting = painting;
 
@@ -443,6 +512,10 @@ export function createAiRenderer(fixedDeps?: AiDeps): Renderer {
                 height: target.height,
                 profile,
               },
+              provider: provider.id,
+              ...(provider.model === undefined
+                ? {}
+                : { model: provider.model }),
               ...(proposedChin === undefined ? {} : { chin: proposedChin }),
             });
           });

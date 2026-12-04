@@ -122,11 +122,18 @@ export {
 } from "./shapes.js";
 export { readWebpInfo, type WebpInfo } from "./webp.js";
 export {
+  ASSET_STAGES,
   ASSET_STATUSES,
   type AssetIndex,
+  type AssetStage,
   type AssetStatus,
+  type AssetTake,
+  type AudioMetrics,
   assetSizeSchema,
+  assetStageSchema,
   assetStatusSchema,
+  assetTakeSchema,
+  audioMetricsSchema,
   type CameraEdits,
   cameraEditsSchema,
   type IndexEntry,

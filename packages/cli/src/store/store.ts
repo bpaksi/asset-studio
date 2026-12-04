@@ -11,7 +11,11 @@ import {
 import { dirname, join } from "node:path";
 
 import {
+  ASSET_STAGES,
   type AssetIndex,
+  type AssetStage,
+  type AssetTake,
+  type AudioMetrics,
   type Camera,
   type CameraEdits,
   cameraEditsSchema,
@@ -321,6 +325,13 @@ export type DraftInput = {
   inputs: unknown;
   /** Optional chin height (0..1 from top) on portraits/avatars (contract v3, P2 S10). */
   chin?: number;
+  /** Optional production stage (P3 #45); defaults to `draft`. */
+  stage?: Exclude<AssetStage, "final">;
+  /** Optional provider/model metadata for take history (P3 #45). */
+  provider?: string;
+  model?: string;
+  /** Optional measured audio metrics (P3 #48). */
+  audioMetrics?: AudioMetrics;
 };
 
 /**
@@ -390,6 +401,37 @@ function recordDraftLocked(
   }
   const stored = putFile(paths.store, draft.data, draft.ext);
   const chin = draft.chin ?? current?.chin;
+  const stage: AssetStage = draft.stage ?? "draft";
+  const prevTakes: AssetTake[] = current?.takes ? [...current.takes] : [];
+  if (
+    prevTakes.length === 0 &&
+    current !== undefined &&
+    current.file !== null &&
+    current.size !== null &&
+    current.inputsHash !== null
+  ) {
+    prevTakes.push({
+      take: 1,
+      file: current.file,
+      size: current.size,
+      inputsHash: current.inputsHash,
+      createdAt: new Date(0).toISOString(),
+      ...(current.stage === undefined ? {} : { stage: current.stage }),
+    });
+  }
+  const nextTakeNum =
+    prevTakes.reduce((max, t) => Math.max(max, t.take), 0) + 1;
+  const newTake: AssetTake = {
+    take: nextTakeNum,
+    file: stored.file,
+    size: draft.size,
+    inputsHash: hash,
+    createdAt: new Date().toISOString(),
+    stage,
+    ...(draft.provider === undefined ? {} : { provider: draft.provider }),
+    ...(draft.model === undefined ? {} : { model: draft.model }),
+  };
+  const takes = [...prevTakes, newTake];
   const entry: IndexEntry = {
     kind: draft.kind,
     file: stored.file,
@@ -397,10 +439,80 @@ function recordDraftLocked(
     inputsHash: hash,
     status: "draft",
     notes: current?.notes ?? [],
+    stage,
+    takes,
     ...(chin === undefined ? {} : { chin }),
+    ...(draft.audioMetrics === undefined
+      ? {}
+      : { audioMetrics: draft.audioMetrics }),
   };
   writeIndex(paths, { ...index, [draft.id]: entry });
   return { entry, reused: false };
+}
+
+/** Switch the active file of `id` to an earlier rendered take (P3 #45). Resets status to `draft`. */
+export function pickTake(
+  paths: WorkPaths,
+  id: string,
+  takeNumber: number,
+): IndexEntry {
+  if (!Number.isInteger(takeNumber) || takeNumber <= 0) {
+    throw new CliError(
+      "AS-TAKE-1",
+      `take must be a positive integer, got ${takeNumber}.`,
+    );
+  }
+  return withStoryLock(paths, () => {
+    const index = readIndex(paths);
+    const current = index[id];
+    if (current === undefined) {
+      throw new CliError("AS-ID-2", `"${id}" has no entry in the index yet.`);
+    }
+    const chosen = current.takes?.find((t) => t.take === takeNumber);
+    if (chosen === undefined) {
+      throw new CliError("AS-TAKE-2", `"${id}" has no take #${takeNumber}.`);
+    }
+    if (!artifactIsHealthy(paths, chosen.file)) {
+      throw new CliError(
+        "AS-STORE-1",
+        `Take #${takeNumber} for "${id}" points to missing file ${chosen.file}.`,
+      );
+    }
+    const updated: IndexEntry = {
+      ...current,
+      file: chosen.file,
+      size: chosen.size,
+      inputsHash: chosen.inputsHash,
+      status: "draft",
+      stage: chosen.stage ?? "draft",
+    };
+    writeIndex(paths, { ...index, [id]: updated });
+    return updated;
+  });
+}
+
+/** Update the production stage of `id` (P3 #45). Never sets `final` (use `approve`). */
+export function setStage(
+  paths: WorkPaths,
+  id: string,
+  stage: AssetStage,
+): IndexEntry {
+  if (!ASSET_STAGES.includes(stage) || stage === "final") {
+    throw new CliError(
+      "AS-STAGE-1",
+      `Invalid stage "${String(stage)}". Use concept, greybox, draft, in-review, or archived (approve sets final).`,
+    );
+  }
+  return withStoryLock(paths, () => {
+    const index = readIndex(paths);
+    const current = index[id];
+    if (current === undefined) {
+      throw new CliError("AS-ID-2", `"${id}" has no entry in the index yet.`);
+    }
+    const updated: IndexEntry = { ...current, stage };
+    writeIndex(paths, { ...index, [id]: updated });
+    return updated;
+  });
 }
 
 /** Set or update the `chin` line (0..1 from top) on an existing index entry (P2 S10/S13). */
